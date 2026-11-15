@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.36.0
+// @version      2.37.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.36.0";
+  var VERSION = "2.37.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.37.0": [
+      "The browser tab now shows what's next, not only wars: ✅ Done when your mission is finished, 🎯 Start when no mission is running and you have the energy for the best one, ⏱ 4:32 for the time left on your mission, ⚡ 25m until you have the energy for the best mission. Otherwise, or when the war comes first, ⚔ / 🛡 with the time to the battle like before."
+    ],
     "2.36.0": [
       "Personal panel: new 📈 Today tab with the XP, cash and gold you gained today, split by where it came from (missions, survival, wanted, police, duels, gang war and more), plus what you spent and yesterday's total. It counts while the game is open, and starts again at 00:00 UTC."
     ],
@@ -2011,16 +2014,46 @@ function reporter() {
     return ws[0] ? { side: warSide(fam, ws[0]), w: ws[0] } : null;
   }
 
-  // War countdown in the browser tab's title ("⚔ 3h 20m · …" for our attack, "🛡 12m · …" for a defence), on every game page.
-  var TITLE_TAG = /^(?:⚔|🛡) [^·]* · /;
-  function tabTitle() {
-    var nw = nextWar(), base = document.title.replace(TITLE_TAG, ""), pre = "";
-    if (nw) {
-      var m = Math.max(0, Math.ceil((startOf(nw.w) - Date.now()) / 60000));
-      pre = (nw.side.attack ? "⚔ " : "🛡 ") + (m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m") + " · ";
+  // What's next, in the browser tab's title, on every game page. Something to do now comes first: "✅ Done" (mission finished)
+  // or "🎯 Start" (no mission running, energy for the best one). Otherwise the soonest of: "⏱ 4:32" (mission time left),
+  // "⚡ 25m" (energy for the best mission) and the war ("⚔ 3h 20m" our attack, "🛡 12m" a defence).
+  var TITLE_TAG = /^(?:⚔|🛡|⏱|⚡|✅|🎯) [^·]* · /, MISSION_KEY = "syn-mission";
+  // The running mission's end, kept in localStorage because the game drops its mission data a few minutes after you leave
+  // the Godfather bar. {end, name}, {none: true} when the game says none is running, or null when not known.
+  function missionNext() {
+    var q = client && client.getQueryCache().find({ queryKey: ["getActiveQuest"] }), run = missionRunning(), kept = null, now = Date.now();
+    try { kept = JSON.parse(localStorage.getItem(MISSION_KEY) || "null"); } catch (e) {}
+    var put = function (v) { try { localStorage.setItem(MISSION_KEY, JSON.stringify(v)); } catch (e) {} kept = v; };
+    if (run) {
+      var end = now + run.left * 1000;
+      if (!kept || kept.none || Math.abs((kept.end || 0) - end) > 3000 || kept.name !== run.name) { put({ end: end, name: run.name }); }
+    } else if (q && q.state.status === "success") {
+      if (!kept || !kept.none) { put({ none: true }); }
     }
+    return kept;
+  }
+  function titleTime(ms) { var sec = Math.max(0, Math.ceil(ms / 1000)); return sec >= 3600 ? leftText(ms) : clockText(sec); }
+  function tabTitle() {
+    var base = document.title.replace(TITLE_TAG, ""), pre = "", now = Date.now(), next = [];
+    try {
+      var nw = nextWar();
+      if (nw) { var wm = Math.max(0, Math.ceil((startOf(nw.w) - now) / 60000)); next.push({ at: startOf(nw.w), text: (nw.side.attack ? "⚔ " : "🛡 ") + (wm >= 60 ? Math.floor(wm / 60) + "h " + (wm % 60) + "m" : wm + "m") }); }
+      var mn = missionNext();
+      if (mn && mn.end) {
+        if (mn.end <= now) { pre = "✅ Done"; } else { next.push({ at: mn.end, text: "⏱ " + titleTime(mn.end - now) }); }
+      } else if (mn && mn.none && missions.length) {
+        var me = duelMe(), best = mqRank(mqMode()).bs;
+        if (me && typeof me.energy === "number" && best) {
+          if (me.energy + 1e-9 >= best.energy) { pre = "🎯 Start"; }
+          else { var at = energyReadyAt(me.energy, best.energy); next.push({ at: at, text: "⚡ " + titleTime(at - now) }); }
+        }
+      }
+    } catch (e) {}
+    if (!pre && next.length) { next.sort(function (a, b) { return a.at - b.at; }); pre = next[0].text; }
+    pre = pre ? pre + " · " : "";
     if (document.title !== pre + base) { document.title = pre + base; }
   }
+  setInterval(tabTitle, 1000);
 
   // Overnight safety on the PC that keeps Discord up to date (the one keepFresh runs on): when the family numbers haven't
   // refreshed for 15 minutes, reload the game, but only while nobody is using it, the internet works, and at most every 15 minutes.
