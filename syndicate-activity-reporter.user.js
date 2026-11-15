@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.37.0
+// @version      2.37.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.37.0";
+  var VERSION = "2.37.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.37.1": [
+      "Browser tab: only ✅ Done, the ⏱ mission timer and the war countdown now. 🎯 Start and the ⚡ energy wait are gone."
+    ],
     "2.37.0": [
       "The browser tab now shows what's next, not only wars: ✅ Done when your mission is finished, 🎯 Start when no mission is running and you have the energy for the best one, ⏱ 4:32 for the time left on your mission, ⚡ 25m until you have the energy for the best mission. Otherwise, or when the war comes first, ⚔ / 🛡 with the time to the battle like before."
     ],
@@ -2014,9 +2017,8 @@ function reporter() {
     return ws[0] ? { side: warSide(fam, ws[0]), w: ws[0] } : null;
   }
 
-  // What's next, in the browser tab's title, on every game page. Something to do now comes first: "✅ Done" (mission finished)
-  // or "🎯 Start" (no mission running, energy for the best one). Otherwise the soonest of: "⏱ 4:32" (mission time left),
-  // "⚡ 25m" (energy for the best mission) and the war ("⚔ 3h 20m" our attack, "🛡 12m" a defence).
+  // What's next, in the browser tab's title, on every game page: "✅ Done" when the mission is finished, otherwise the
+  // sooner of "⏱ 4:32" (mission time left) and the war ("⚔ 3h 20m" our attack, "🛡 12m" a defence).
   var TITLE_TAG = /^(?:⚔|🛡|⏱|⚡|✅|🎯) [^·]* · /, MISSION_KEY = "syn-mission";
   // The running mission's end, kept in localStorage because the game drops its mission data a few minutes after you leave
   // the Godfather bar. {end, name}, {none: true} when the game says none is running, or null when not known.
@@ -2041,12 +2043,6 @@ function reporter() {
       var mn = missionNext();
       if (mn && mn.end) {
         if (mn.end <= now) { pre = "✅ Done"; } else { next.push({ at: mn.end, text: "⏱ " + titleTime(mn.end - now) }); }
-      } else if (mn && mn.none && missions.length) {
-        var me = duelMe(), best = mqRank(mqMode()).bs;
-        if (me && typeof me.energy === "number" && best) {
-          if (me.energy + 1e-9 >= best.energy) { pre = "🎯 Start"; }
-          else { var at = energyReadyAt(me.energy, best.energy); next.push({ at: at, text: "⚡ " + titleTime(at - now) }); }
-        }
       }
     } catch (e) {}
     if (!pre && next.length) { next.sort(function (a, b) { return a.at - b.at; }); pre = next[0].text; }
