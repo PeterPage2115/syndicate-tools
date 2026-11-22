@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.37.1
+// @version      2.38.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,14 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.37.1";
+  var VERSION = "2.38.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.38.0": [
+      "Duel win chances, your damage, learning from mail, the gang war and the mission item ratings work again. The game now works fights out on its own server, so the tools use a copy of its fight rules. Every real fight you see is checked against that copy, and if the game changes its rules, leadership gets the usual alert.",
+      "Gang war: the game now only sends the next opponent in each district, so only that one gets a win chance.",
+      "Mission picker: gold missions can't be shown anymore. The game now makes the missions on its server and doesn't say which ones give gold (its own mission card doesn't either)."
+    ],
     "2.37.1": [
       "Browser tab: only ✅ Done, the ⏱ mission timer and the war countdown now. 🎯 Start and the ⚡ energy wait are gone."
     ],
@@ -2123,7 +2128,11 @@ function reporter() {
       ["Donation thank-yous", function () { return family().then(function (o) { if (!o.q.account) { throw new Error("the treasury request wasn't found"); } }); }],
       ["Invites, boosts and Attack now", function () { return familyCommand(); }],
       ["Recruit and duel scans", function () { return playerRanking(); }],
-      ["Duel win chances", function () { return duelTools().then(function (kit) { var me = duelMe(); if (me) { fights(kit, me); } }); }],
+      ["Duel win chances", function () { return duelTools().then(function (kit) {
+        var me = duelMe(); if (me) { fights(kit, me); }
+        var c = fightCheckSum(load());
+        if (c.off) { throw new Error("the game's fight rules have changed: " + c.bad + " of " + c.n + " hits in recent real fights didn't match"); }
+      }); }],
       ["Your damage", function () { return duelTools().then(function (kit) {
         if (!kit.damage || !kit.fighter || !kit.stats) { throw new Error("the game's damage code wasn't recognised"); }
         var me = duelMe(); if (me) { damageRows(kit, me); }
@@ -3475,9 +3484,166 @@ function reporter() {
 
   // ===== Personal: duel scan =====
   // Walks the player ranking around your place, loads each opponent the way the game's own compare screen does, and plays many
-  // simulated fights with the game's own fight code to get a win chance. Only reads: a fight is only ever started by you, in the game.
+  // simulated fights with the game's fight rules (fightEngine) to get a win chance. Only reads: a fight is only ever started by you, in the game.
   // The real fight's dice are the server's, so this is a chance, not a prediction. Last scan: s.duelScan = {at, myRank, rows}.
   var DUEL_SIMS = 200, DUEL_RANGES = [25, 50, 100], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
+  // The game's fight rules. Since the game update of Nov 2026 the game works fights out on its server, so these are a copy of its own
+  // fight code (as it was on Nov 6) and its dice. Your stats, items and weapon still come from the game's current files (dep), and
+  // every real fight the game shows is checked against these rules (fightCheck), so a change on the game's side gets noticed.
+  function FightDice(seed) { this.seed = seed; this.state = 0; this.reset(); }
+  FightDice.prototype.reset = function () { this.state = typeof this.seed === "string" ? this.hashString(this.seed) : this.seed; return this.state; };
+  FightDice.prototype.extend = function (t) { var n = typeof t === "string" ? this.hashString(t) : t; return new FightDice(this.state ^ n); };
+  FightDice.prototype.hashString = function (e) { var t = 2166136261; for (var n = 0; n < e.length; n++) { t ^= e.charCodeAt(n); t = Math.imul(t, 16777619); } return t >>> 0; };
+  FightDice.prototype.random = function () { var e = this.state += 1831565813; e = Math.imul(e ^ e >>> 15, e | 1); e ^= e + Math.imul(e ^ e >>> 7, e | 61); return ((e ^ e >>> 14) >>> 0) / 4294967296; };
+  FightDice.prototype.prob = function (p) { return this.random() < p; };
+  FightDice.prototype.draw = function (a) { if (!a.length) { throw new Error("Cannot pick from an empty array."); } return a[this.int(0, a.length - 1)]; };
+  FightDice.prototype.shuffle = function (a) { var t = a.slice(); for (var i = t.length - 1; i > 0; i--) { var j = this.int(0, i), x = t[i]; t[i] = t[j]; t[j] = x; } return t; };
+  FightDice.prototype.int = function (a, b) { var n = Math.ceil(a), r = Math.floor(b); return Math.floor(this.random() * (r - n + 1)) + n; };
+  FightDice.prototype.float = function (a, b) { return this.random() * (b - a) + a; };
+  // dep: charStats(character, at) and weapon(character) from the game's getCharacterStats / getCharacterWeapon files, and from its ItemImg
+  // file the item table, itemStats(item) and inactive(entry, combat) (an item in the grid the game doesn't count).
+  function fightEngine(dep) {
+    var DODGE = { bully: 0.091, rogue: 0.101, tactician: 0.071 }, LEVEL_GAP = 50, LIFE = { tactician: 2, rogue: 3.85, bully: 4.4 };
+    var THROW = { beforeFight: "fightThrowChance", beforeRound: "roundThrowChance", afterHit: "afterHitThrowChance", afterCrit: "afterCritThrowChance", lowHp: "throwOnLifeBelowPerc" };
+    var n0 = function (v) { return v == null ? 0 : v; }, clamp01 = function (v) { return Math.max(0, Math.min(1, v)); };
+    var raise = function (v, add, max) { return Math.max(v, Math.min(v + add, max)); };
+    var luck = function (e) { return Math.ceil(e.luck * (1 + n0(e.luckBuffPerc))); };
+    var critChance = function (e) { return Math.min(0.5, Math.max(0, luck(e) / (40.38 * e.level))) + n0(e.critChanceBuffPerc); };
+    var attack = function (e) { return Math.ceil(e.attack * (1 + n0(e.attackBuffPerc))); };
+    var power = function (e) { return (1 + n0(e.damageBuffPerc) - n0(e.damageDebuffPerc)) * 0.055 * attack(e); };
+    var endurance = function (e) { return Math.ceil(e.endurance * (1 + n0(e.enduranceBuffPerc))); };
+    var maxLife = function (e) { return Math.ceil(endurance(e) * (e.level + 1) * LIFE[e.spec]); };
+    var classCut = function (spec) { return spec === "tactician" ? 0.1 : spec === "rogue" ? 0.25 : spec === "bully" ? 0.5 : undefined; };
+    var toughness = function (e) { return Math.ceil(e.toughness * (1 + n0(e.toughnessBuffPerc))); };
+    var resist = function (e) { return Math.min(0.4, Math.max(0, toughness(e) / (44.27 * e.level))) + n0(e.defenseBuffPerc) * (1 + classCut(e.spec)); };
+    var miss = function (m, d) { return { damage: 0, isCrit: false, isDodged: !!d, isMiss: !!m }; };
+    function TurnLimit() { this.message = "Combat exceeded its turn limit."; }
+    TurnLimit.prototype = Object.create(Error.prototype);
+    function stats(c) {
+      var t = dep.charStats(c.character, c.at);
+      if (!c.character.combat.some(function (x) { return x.item.id === c.weapon.id; })) { var w = dep.itemStats(c.weapon); Object.keys(w).forEach(function (k) { t[k] = n0(t[k]) + w[k]; }); }
+      c.buffTimers.forEach(function (b) { if (!(b.roundsLeft <= 0)) { Object.keys(b.stats).forEach(function (k) { t[k] = n0(t[k]) + b.stats[k]; }); } });
+      return t;
+    }
+    function damage(o) {
+      var d = stats(o.attacker), f = stats(o.defender), s = o.using, rnd = o.rnd;
+      if (s.id === "tnt") { var e = dep.itemStats(s); return { damage: Math.ceil(Math.max(0, maxLife(f) * n0(e.damagePerc) * (1 - n0(f.explosionResistancePerc) - n0(f.damageResistancePerc)))), isCrit: false, isDodged: false, isMiss: false }; }
+      if (!rnd.prob(clamp01(n0(d.accuracy) + n0(d.accuracyBuffPerc) - n0(d.accuracyDebuffPerc) - n0(f.hitChanceReductionPerc)))) { return miss(true, false); }
+      if (rnd.prob(clamp01(DODGE[o.defender.character.spec] + n0(f.dodgeBuffPerc)))) { return miss(false, true); }
+      var sd = dep.table[s.id];
+      if (!sd || sd.type !== "weapon") { throw new Error("Cannot compute damage with non-weapon item " + s.id); }
+      var crit = rnd.prob(critChance(d) * (1 - resist(f))), mult = crit ? 2 + n0(d.critDamageBuffPerc) : 1, roll = rnd.int(s.minDamage, s.maxDamage);
+      var vs = { bully: n0(d.damageVsBullyPerc), tactician: n0(d.damageVsTacticianPerc), rogue: n0(d.damageVsRoguePerc) }[f.spec];
+      var raw = Math.round(power(d) * roll * mult * (1 + vs)) * (1 - n0(f.damageResistancePerc) - n0(f.defenseBuffPerc) - classCut(f.spec));
+      var gap = Math.max(0, f.level - d.level);
+      return { damage: Math.round(Math.max(2, raw * (1 - gap / (gap + LEVEL_GAP)))), isCrit: crit, isDodged: false, isMiss: false };
+    }
+    function heal(target, st) { if (!st.healPerc) { return 0; } var n = stats(target); return Math.floor(maxLife(n) * (st.healPerc + n0(n.healBuffPerc))); }
+    function tick(c, ev) {
+      var adren = c.buffTimers.some(function (b) { return b.roundsLeft > 0 && b.stats.defenseBuffPerc; }), smoke = c.buffTimers.some(function (b) { return b.roundsLeft > 0 && b.stats.accuracyDebuffPerc; });
+      c.buffTimers = c.buffTimers.map(function (b) { return Object.assign({}, b, { roundsLeft: b.roundsLeft - 1 }); }).filter(function (b) { return b.roundsLeft > 0; });
+      if (adren) { ev.push({ type: "effect_update", to: c.character.id, effect: "adrenalin", roundsLeft: Math.max.apply(null, [0].concat(c.buffTimers.filter(function (b) { return b.stats.defenseBuffPerc; }).map(function (b) { return b.roundsLeft; }))) }); }
+      if (smoke && !c.buffTimers.some(function (b) { return b.stats.accuracyDebuffPerc; })) { ev.push({ type: "effect_end", to: c.character.id, effect: "smoke" }); }
+    }
+    function use(from, target, item, rnd) {
+      var i = dep.itemStats(item), o = { heal: 0, damage: 0 };
+      if (i.healPerc) { var h = heal(target, i); target.life = raise(target.life, h, maxLife(stats(target))); o.heal += h; }
+      if (i.damagePerc) { var d = damage({ attacker: from, defender: target, using: item, rnd: rnd }); target.life = Math.max(target.life - d.damage, 0); o.damage += d.damage; }
+      var buff = function (k, rounds) { if (i[k]) { var st = {}; st[k] = i[k]; target.buffTimers.push({ stats: st, roundsLeft: rounds == null ? Infinity : rounds }); } };
+      buff("accuracyDebuffPerc", i.accuracyDebuffRounds); buff("critChanceBuffPerc"); buff("critDamageBuffPerc"); buff("damageBuffPerc");
+      buff("damageDebuffPerc", i.damageDebuffRounds); buff("defenseBuffPerc", i.defenseBuffRounds); buff("explosionResistancePerc");
+      if (i.stunRounds) { target.stunnedRounds += i.stunRounds; }
+      return o;
+    }
+    function throwItems(self, enemy, trigger, rnd) {
+      var out = [], done = false, key = THROW[trigger];
+      if (self.life <= 0) { return out; }
+      var grid = self.character.combat;
+      for (var k = 0; k < grid.length && !done; k++) {
+        var m = grid[k];
+        if (dep.inactive(m, grid)) { continue; }
+        var def = dep.table[m.item.id];
+        if (!def || def.type !== "consumable" || def.kind === "ammo") { continue; }
+        var g = dep.itemStats(m.item)[key];
+        if (!g || self.thrownItemIds.has(m.item.id) || !(trigger === "lowHp" ? self.life <= maxLife(stats(self)) * g : rnd.prob(g))) { continue; }
+        self.thrownItemIds.add(m.item.id); done = true;
+        var to = def.target === "self" ? self : enemy, r = use(self, to, m.item, rnd);
+        out.push({ type: "consumable", from: self.character.id, to: to.character.id, damage: r.damage, heal: r.heal, thrown: m });
+      }
+      return out;
+    }
+    function turn(att, def, rnd, isAggressor, useConsumables) {
+      var out = [], c = damage({ attacker: att, defender: def, rnd: rnd, using: att.weapon }), dmg = c.damage, landed = dmg > 0 && !c.isMiss && !c.isDodged;
+      att.hasAttacked = true;
+      var extra = stats(att).doubleShotChanceBuffPerc || 0, second = landed && def.life > dmg && extra > 0 && rnd.prob(extra) ? Math.max(1, Math.round(dmg * rnd.float(0.1, 0.2))) : 0;
+      def.life = Math.max(def.life - dmg - second, 0);
+      var stunP = stats(att).stunChancePerc || 0, stun = stunP > 0 && landed && def.life > 0 && rnd.prob(stunP);
+      if (stun) { def.stunnedRounds += 1; }
+      var st = stats(att), healP = st.healOnAttackChancePerc || 0, healed = healP > 0 && landed && rnd.prob(healP) ? Math.floor(maxLife(st) * n0(st.healOnAttackPerc)) : 0;
+      if (healed > 0) { att.life = raise(att.life, healed, maxLife(st)); }
+      var ev = { type: "attack", from: att.character.id, to: def.character.id, damage: dmg };
+      if (second > 0) { ev.secondDamage = second; }
+      ev.isCrit = c.isCrit; ev.isDodged = c.isDodged; ev.isMiss = c.isMiss;
+      if (stun) { ev.isStun = stun; }
+      if (healed > 0) { ev.heal = healed; }
+      out.push(ev);
+      if (def.life > 0 && !c.isMiss && !c.isDodged && (!isAggressor(def) || useConsumables)) {
+        if (c.isCrit) { out.push.apply(out, throwItems(def, att, "afterCrit", rnd)); }
+        out.push.apply(out, throwItems(def, att, "afterHit", rnd));
+        out.push.apply(out, throwItems(def, att, "lowHp", rnd));
+      }
+      return out;
+    }
+    function round(aggressor, target, rnd, useConsumables, maxTurns) {
+      var out = [], isAggressor = function (c) { return c.character.id == aggressor.character.id; };
+      if (maxTurns == null) { maxTurns = Infinity; }
+      if (useConsumables) { out.push.apply(out, throwItems(aggressor, target, "beforeFight", rnd)); }
+      out.push.apply(out, throwItems(target, aggressor, "beforeFight", rnd));
+      var a = stats(aggressor), b = stats(target), first = rnd.prob(0.5 + n0(a.firstBlowBuffPerc) - n0(b.firstBlowBuffPerc)), turns = 0;
+      while (aggressor.life > 0 && target.life > 0) {
+        if (++turns > maxTurns) { throw new TurnLimit(); }
+        if (useConsumables) { out.push.apply(out, throwItems(aggressor, target, "beforeRound", rnd)); }
+        out.push.apply(out, throwItems(target, aggressor, "beforeRound", rnd));
+        if (aggressor.life <= 0 || target.life <= 0) { break; }
+        var att = first ? aggressor : target, def = first ? target : aggressor;
+        if (att.stunnedRounds > 0) { --att.stunnedRounds; } else { out.push.apply(out, turn(att, def, rnd, isAggressor, useConsumables)); }
+        first = !first;
+        tick(aggressor, out); tick(target, out);
+      }
+      out.push({ type: "round_result", winner: aggressor.life > 0 ? aggressor.character.id : target.character.id, loser: aggressor.life > 0 ? target.character.id : aggressor.character.id });
+      return out;
+    }
+    function fighter(character, at) {
+      var c = { character: character, at: at || new Date(), life: 0, buffTimers: [], weapon: dep.weapon(character), thrownItemIds: new Set(), stunnedRounds: 0, hasAttacked: false };
+      c.life = maxLife(stats(c));
+      return c;
+    }
+    function fight(o) {
+      var at = o.at || new Date(), init = o.initialHealth || {}, aggr = o.aggressors.map(function (e) { return fighter(e, at); }), targ = o.targets.map(function (e) { return fighter(e, at); });
+      aggr.concat(targ).forEach(function (c) { var h = init[String(c.character.id)]; if (h !== undefined) { c.life = Math.max(1, Math.floor(c.life * Math.max(0, h))); } });
+      var ev = [], rounds = 0;
+      while (aggr.length && targ.length) {
+        var a = aggr[0], t = targ[0], r = round(a, t, o.rnd, o.useConsumables, o.maxTurnsPerRound);
+        ev.push.apply(ev, r);
+        var won = r.filter(function (x) { return x.type === "round_result"; })[0].winner == a.character.id;
+        (won ? targ : aggr).splice(0, 1);
+        ev.push({ type: "character_died", id: (won ? t : a).character.id });
+        rounds += 1;
+      }
+      var aIds = o.aggressors.map(function (e) { return e.id; }), tIds = o.targets.map(function (e) { return e.id; }), aWon = targ.length === 0;
+      ev.push({ type: "fight_result", winners: aWon ? aIds : tIds, losers: aWon ? tIds : aIds, round: rounds });
+      return ev;
+    }
+    return { fight: fight, damage: damage, fighter: fighter, stats: stats, Rnd: FightDice, itemStats: dep.itemStats, table: dep.table };
+  }
+  // A fighter as the game sends one, with the lists the fight rules expect filled in.
+  function fighterData(c, id) {
+    var f = Object.assign({}, c);
+    if (f.id == null) { f.id = id; }
+    ["combat", "food", "gang"].forEach(function (k) { if (!Array.isArray(f[k])) { f[k] = []; } });
+    if (!f.equipment || typeof f.equipment !== "object") { f.equipment = {}; }
+    return f;
+  }
   function duelTools() {
     if (duelKit) { return Promise.resolve(duelKit); }
     var idx = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
@@ -3485,46 +3651,102 @@ function reporter() {
     var dir = idx.replace(/index-[\w-]+\.js.*$/, "");
     return fetch(idx).then(function (r) { return r.text(); }).then(function (t) {
       var file = function (name) { var m = t.match(new RegExp("(?:^|[^\\w-])(" + name + "-[\\w-]+\\.js)")); if (!m) { throw new Error("the game's " + name + " file wasn't found (the game may have changed)"); } return dir + m[1]; };
-      return fightFile(t, dir).then(function (fight) {
-        if (!fight) { throw new Error("the game's fight code wasn't found (the game may have changed)"); }
-        return Promise.all([import(fight), import(file("Random")), import(file("duels"))]);
-      });
+      var weapon = file("getCharacterWeapon");
+      return Promise.all([import(file("getCharacterStats")), import(weapon), import(file("ItemImg")), import(file("duels")), fetch(weapon).then(function (r) { return r.text(); })]);
     }).then(function (got) {
-      var kit = { fight: null, Rnd: null, opponent: null, duel: null, damage: null, fighter: null, stats: null };
-      Object.keys(got[0]).forEach(function (k) {
-        var f = got[0][k], src = typeof f === "function" ? String(f) : "";
-        if (/aggressors/.test(src) && /targets/.test(src) && /fight_result/.test(src)) { kit.fight = f; }
-        if (/minDamage/.test(src) && /isDodged/.test(src)) { kit.damage = f; }
-        if (/thrownItemIds/.test(src)) { kit.fighter = f; }
-        if (/roundsLeft/.test(src)) { kit.stats = f; }
+      var only = function (mod) { var f = Object.keys(mod).map(function (k) { return mod[k]; }).filter(function (v) { return typeof v === "function"; }); return f.length === 1 ? f[0] : null; };
+      var items = got[2], dep = { charStats: only(got[0]), weapon: only(got[1]), table: null, itemStats: null, inactive: null };
+      Object.keys(items).forEach(function (k) {
+        var v = items[k], src = typeof v === "function" ? String(v) : "";
+        if (v && typeof v === "object" && v.tnt && v.tnt.type) { dep.table = v; }
+        if (/camouflage_suit/.test(src) && /hitChanceReductionPerc/.test(src)) { dep.itemStats = v; }
       });
-      Object.keys(got[1]).forEach(function (k) { var f = got[1][k]; if (typeof f === "function" && f.prototype && f.prototype.prob) { kit.Rnd = f; } });
+      // The game's weapon pick skips grid items it doesn't count, with an ItemImg check: the same check decides which items get thrown.
+      var imp = (got[4].match(/import\{([^}]*)\}from"\.\/ItemImg-[\w-]+\.js"/) || [])[1], use = got[4].match(/\.find\([\w$]+=>[\w$]+\([\w$]+\.item\)&&!([\w$]+)\([\w$]+,/);
+      if (imp && use) {
+        imp.split(",").forEach(function (p) { var m = p.trim().match(/^([\w$]+)(?: as ([\w$]+))?$/); if (m && (m[2] || m[1]) === use[1] && typeof items[m[1]] === "function") { dep.inactive = items[m[1]]; } });
+      }
+      if (!dep.charStats || !dep.weapon || !dep.table || !dep.itemStats || !dep.inactive) { throw new Error("the game's fighter data wasn't recognised (the game may have changed)"); }
+      var kit = fightEngine(dep);
+      kit.opponent = null; kit.duel = null;
       // Building a query's options sends nothing, so the opponent query can be told apart by its key.
-      Object.keys(got[2]).forEach(function (k) {
-        var f = got[2][k];
+      Object.keys(got[3]).forEach(function (k) {
+        var f = got[3][k];
         if (typeof f !== "function") { return; }
         try { var o = f({ data: { id: 1 } }); if (o && o.queryKey && /opponent/i.test(JSON.stringify(o.queryKey))) { kit.opponent = f; } else if (o && o.queryKey && o.queryKey[0] === "getDuelFn") { kit.duel = f; } } catch (e) {}
       });
-      if (!kit.fight || !kit.Rnd || !kit.opponent) { throw new Error("the game's duel code wasn't recognised (the game may have changed)"); }
+      if (!kit.opponent) { throw new Error("the game's duel code wasn't recognised (the game may have changed)"); }
       duelKit = kit;
       return kit;
     });
   }
-  // The file with the game's fight code: the files named computeFight or wantedStats first, then every other file the game lists,
-  // ten at a time, until one has the fight, the fighter builder and the fight result in it.
-  function fightFile(t, dir) {
-    var all = (t.match(/[\w-]+-[\w-]+\.js/g) || []).filter(function (n, i, a) { return a.indexOf(n) === i && !/^index-/.test(n); });
-    var first = all.filter(function (n) { return /^(computeFight|wantedStats)-/.test(n); }), rest = all.filter(function (n) { return first.indexOf(n) < 0; });
-    var has = function (n) { return fetch(dir + n).then(function (r) { return r.ok ? r.text() : ""; }).then(function (src) { return /aggressors/.test(src) && /fight_result/.test(src) && /thrownItemIds/.test(src) ? dir + n : null; }, function () { return null; }); };
-    var look = function (list, i) {
-      if (i >= list.length) { return Promise.resolve(null); }
-      return Promise.all(list.slice(i, i + 10).map(has)).then(function (hits) { return hits.filter(Boolean)[0] || look(list, i + 10); });
-    };
-    return look(first, 0).then(function (u) { return u || look(rest, 0); });
-  }
   function duelMe() {
     var q = client && client.getQueryCache().find({ queryKey: ["getMe"] }), d = q && q.state.data;
     return d && (Array.isArray(d.combat) ? d : d.user && Array.isArray(d.user.combat) ? d.user : null);
+  }
+  // Every real fight the game shows (your duels, fights from the mail, your last gang war fight) is checked against the fight rules:
+  // each landed hit has to be within what the rules allow for that attacker, defender and crit. Only hits before the first thrown item
+  // that changes stats count. s.fightCheck = {v, list: [{id, at, n hits checked, bad}]} for the last FIGHT_CHECK_KEEP fights.
+  var FIGHT_RULES_V = 1, FIGHT_CHECK_KEEP = 30, fightChecked = {}, fightCheckLoading = false;
+  function hitRoll(kit, att, def, crit, high) {
+    var n = 0;
+    return kit.damage({ attacker: att, defender: def, using: att.weapon, rnd: { prob: function () { n++; return n === 1 || n === 3 && crit; }, int: function (a, b) { return high ? b : a; } } }).damage;
+  }
+  function fightCheck(kit, att, def, events, at) {
+    var t = at ? new Date(at).getTime() : 0, when = new Date(t > 0 ? t : Date.now()), side = {}, n = 0, bad = 0;
+    side[att.id] = kit.fighter(fighterData(att, "syn-a"), when);
+    side[def.id] = kit.fighter(fighterData(def, "syn-d"), when);
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      if (!ev) { continue; }
+      if (ev.type === "consumable") {
+        var st = ev.thrown && ev.thrown.item ? kit.itemStats(ev.thrown.item) : null;
+        if (!st || Object.keys(st).some(function (k) { return /(?:Buff|Debuff|Resistance)Perc$/.test(k); })) { break; }
+        continue;
+      }
+      if (ev.type === "round_result" || ev.type === "character_died") { break; }
+      if (ev.type !== "attack" || ev.isMiss || ev.isDodged || typeof ev.damage !== "number") { continue; }
+      var a = side[ev.from], d = side[ev.to];
+      if (!a || !d || a === d) { continue; }
+      n++;
+      if (ev.damage < hitRoll(kit, a, d, !!ev.isCrit, false) - 1 || ev.damage > hitRoll(kit, a, d, !!ev.isCrit, true) + 1) { bad++; }
+    }
+    return { n: n, bad: bad };
+  }
+  function noteFight(key, att, def, events, at) {
+    if (fightChecked[key] || !att || !def || att.id == null || def.id == null || !Array.isArray(events) || !events.length) { return; }
+    if (!duelKit) { if (!fightCheckLoading) { fightCheckLoading = true; duelTools().catch(function () {}); } return; }
+    fightChecked[key] = true;
+    var s = load(), fc = s.fightCheck && s.fightCheck.v === FIGHT_RULES_V ? s.fightCheck : { v: FIGHT_RULES_V, list: [] };
+    if (fc.list.some(function (x) { return x.id === key; })) { return; }
+    var r;
+    try { r = fightCheck(duelKit, att, def, events, at); } catch (e) { r = { n: 1, bad: 1 }; } // real fight data the rules can't take counts against them
+    if (!r.n) { return; }
+    fc.list.push({ id: key, at: Date.now(), n: r.n, bad: r.bad });
+    fc.list = fc.list.slice(-FIGHT_CHECK_KEEP);
+    s.fightCheck = fc;
+    save(s);
+  }
+  function checkSeenFights() {
+    if (!client) { return; }
+    var cache = client.getQueryCache();
+    cache.findAll({ queryKey: ["getDuelFn"] }).forEach(function (q) {
+      var d = q.state && q.state.data, c = d && d.characters;
+      if (d && c && d.id != null) { noteFight("duel-" + d.id, c.attacker, c.defender, c.events, d.createdAt); }
+    });
+    var g = cache.find({ queryKey: ["city", "gangwar"] }), lf = g && g.state.data && g.state.data.lastFight;
+    if (lf && (lf.requestId || lf.foughtAt)) { noteFight("gang-" + (lf.requestId || lf.foughtAt), lf.attacker, lf.defender, lf.events, lf.foughtAt); }
+  }
+  function fightCheckSum(s) {
+    var fc = s.fightCheck && s.fightCheck.v === FIGHT_RULES_V ? s.fightCheck : { list: [] }, n = 0, bad = 0;
+    fc.list.forEach(function (x) { n += x.n; bad += x.bad; });
+    return { n: n, bad: bad, fights: fc.list.length, off: n >= 10 && bad > n * 0.1 };
+  }
+  function fightCheckNote(s) {
+    var c = fightCheckSum(s);
+    if (!c.n) { return " The game now works fights out on its server, so these use a copy of its fight rules. It gets checked against your real fights once you've had some."; }
+    if (c.off) { return " ⚠ " + c.bad + " of " + c.n + " hits in your recent real fights didn't match the fight rules used here. The game has probably changed them, so treat these numbers as rough until the script is updated."; }
+    return " Uses a copy of the game's fight rules, checked against " + c.n + " hits from your last " + c.fights + " real fight" + (c.fights === 1 ? "" : "s") + ": " + (c.bad ? (c.n - c.bad) + " matched." : "all matched.");
   }
   function duelWinChance(kit, me, foe) { return Math.round(duelWinRate(kit, me, foe, Math.floor(Math.random() * 2147483647), DUEL_SIMS) * 100); }
   function duelWinRate(kit, me, foe, seed, sims) {
@@ -3896,33 +4118,10 @@ function reporter() {
   }
 
   // ===== Personal: gang war =====
-  // The gang war opponents are in the game's own files, so each district's next opponent is rated with the same simulated fights.
+  // The game's gang war data has each district's next opponent in full, so that one is rated with the same simulated fights.
   // Only opponents you can reach count: unlocked districts in your current city. Bonus opponents aren't rated. s.gangScan = {at, city, rows}.
-  var gangState = null, gangKit = null, CITY_NAMES = { NEW_YORK: "New York", MIAMI: "Miami", HONG_KONG: "Hong Kong" };
-  function gangTools() {
-    if (gangKit) { return Promise.resolve(gangKit); }
-    return duelTools().then(function (kit) {
-      var idx = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
-      return fetch(idx).then(function (r) { return r.text(); }).then(function (t) {
-        var m = t.match(/(?:^|[^\w-])(dialogs-[\w-]+\.js)/);
-        if (!m) { throw new Error("the game's gang war data wasn't found (the game may have changed)"); }
-        return import(idx.replace(/index-[\w-]+\.js.*$/, m[1]));
-      }).then(function (mod) {
-        var foe = null, list = null;
-        Object.keys(mod).forEach(function (k) {
-          var f = mod[k], src = typeof f === "function" ? String(f) : "";
-          if (src.indexOf("gangwar-weapon-") >= 0) { foe = f; }
-          // Only a plain table lookup gets called here, to see whether it's the table of districts.
-          if (!list && /^(?:function \w*\(\w+\)\{return \w+\[\w+\]\}|\w+=>\w+\[\w+\])$/.test(src)) {
-            try { var r = f("NEW_YORK"); if (Array.isArray(r) && r[0] && "family" in r[0]) { list = f; } } catch (e) {}
-          }
-        });
-        if (!foe || !list) { throw new Error("the game's gang war code wasn't recognised (the game may have changed)"); }
-        gangKit = { fight: kit.fight, Rnd: kit.Rnd, foe: foe, list: list };
-        return gangKit;
-      });
-    });
-  }
+  var gangState = null, CITY_NAMES = { NEW_YORK: "New York", MIAMI: "Miami", HONG_KONG: "Hong Kong" };
+  function gangTools() { return duelTools(); }
   function runGangScan() {
     if (gangState && gangState.running) { return; }
     if (!client) { findClient(); }
@@ -3936,11 +4135,18 @@ function reporter() {
         var city = d && d.city || me.city, progress = d && d.progress;
         if (!progress) { throw new Error("the game's gang war progress wasn't found (the game may have changed)"); }
         var rows = [];
-        kit.list(city).forEach(function (dist) {
+        if (!Array.isArray(d.districts)) { throw new Error("the game's gang war districts weren't found (the game may have changed)"); }
+        d.districts.forEach(function (dist) {
           var at = progress[dist.id], fam = dist.family;
-          if (!fam || at === undefined || at >= fam.opponents.length) { return; }
+          if (!fam || !Array.isArray(fam.opponents) || at === undefined || at >= fam.opponents.length) { return; }
+          // The next opponent comes in full; the ones after it only count if the game sends them in full too.
           var wins = [];
-          for (var i = at; i < fam.opponents.length; i++) { wins.push(duelWinChance(kit, me, kit.foe(city, dist.id, i))); }
+          for (var i = at; i < fam.opponents.length; i++) {
+            var f = i === at && fam.next && Array.isArray(fam.next.combat) ? fam.next : fam.opponents[i] && Array.isArray(fam.opponents[i].combat) ? fam.opponents[i] : null;
+            if (!f) { break; }
+            wins.push(duelWinChance(kit, me, fighterData(f, "syn-gang-" + dist.id + "-" + i)));
+          }
+          if (!wins.length) { return; }
           var o = fam.opponents[at];
           rows.push({ district: dist.id, family: fam.name || dist.name || "", level: +o.level || 0, spec: o.spec || "", name: o.name || "", done: at, total: fam.opponents.length, win: wins[0], later: wins.slice(1) });
         });
@@ -3958,7 +4164,7 @@ function reporter() {
     if (cd) { h += "<div class='dqfacts'>" + (cd > now ? "Free attack in <b>" + leftText(cd - now) + "</b>" : "Free attack <b>ready</b>") + "</div>"; }
     if (gangState && gangState.needMap) { h += "<div class='mqnote' style='font-size:13px'><a class='golink' href='" + GANGWAR + "'>Open the gang war map</a> once, then press the button again.</div>"; }
     if (gangState && gangState.error) { h += "<div class='st bad'>Couldn't rate: " + esc(gangState.error) + ".</div>"; }
-    if (!scan) { return gangState ? h : h + "<div class='mqnote'>Rates the next opponent in each district you've unlocked, using simulated fights with the game's own formula. It starts no fights.</div>"; }
+    if (!scan) { return gangState ? h : h + "<div class='mqnote'>Rates the next opponent in each district you've unlocked, using simulated fights. It starts no fights.</div>"; }
     if (!scan.rows.length) { h += "<div class='nomatch'>No opponents left in the districts you've unlocked in " + esc(CITY_NAMES[scan.city] || scan.city) + ".</div>"; }
     else {
       h += "<table class='dq'><thead><tr><th>Lv</th><th>Next opponent</th><th>Done</th><th>Win</th></tr></thead><tbody>";
@@ -3969,7 +4175,7 @@ function reporter() {
       h += "</tbody></table>";
     }
     var age = Math.max(0, Math.round((now - scan.at) / 60000));
-    return h + "<div class='mqnote'>" + esc(CITY_NAMES[scan.city] || scan.city || "") + ", rated " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + ". Hover a row for the opponents after that one. Win % is " + DUEL_SIMS + " simulated fights, using your consumables. Bonus opponents aren't rated. <a class='golink' href='" + GANGWAR + "'>Open the map</a></div>";
+    return h + "<div class='mqnote'>" + esc(CITY_NAMES[scan.city] || scan.city || "") + ", rated " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + "." + (scan.rows.some(function (r) { return r.later.length; }) ? " Hover a row for the opponents after that one." : "") + " Win % is " + DUEL_SIMS + " simulated fights, using your consumables. Bonus opponents aren't rated." + fightCheckNote(s) + " <a class='golink' href='" + GANGWAR + "'>Open the map</a></div>";
   }
 
   // ===== Personal: timers =====
@@ -4216,7 +4422,7 @@ function reporter() {
     }
     var age = Math.max(0, Math.round((now - scan.at) / 60000));
     if (capped && duelFilter) { h += "<div class='mqnote'>" + capped + " player" + (capped === 1 ? "" : "s") + " hidden: already attacked " + cap + " times today. See All.</div>"; }
-    return h + damageHtml() + adviceHtml(s) + learnHtml(s) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights with the game's own formula, using your consumables. A real fight can still go either way.</div>";
+    return h + damageHtml() + adviceHtml(s) + learnHtml(s) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights, using your consumables. A real fight can still go either way." + fightCheckNote(s) + "</div>";
   }
 
   // Away (vacation): s.away = {id: start of the last away game day}. Set per PC from the 🏖️ button; expired entries are ignored.
@@ -6041,6 +6247,7 @@ function reporter() {
     readMissions();
     trackFamXp();
     learnDuels();
+    checkSeenFights();
     rememberTimers();
     hookToday();
     fxTick();
