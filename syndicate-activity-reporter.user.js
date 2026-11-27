@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.38.0
+// @version      2.39.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.38.0";
+  var VERSION = "2.39.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.39.0": [
+      "Works again after the game's reset update: family data, honor ranks, war alerts, donations, invites, recruit and duel scans, duel win chances, your damage, learning from mail and the gang war. The game had moved most of its code into one big file, and the tools now find what they need wherever it is.",
+      "While you're in no family (after the reset, until someone reaches level 15), the family checks no longer report the game as broken."
+    ],
     "2.38.0": [
       "Duel win chances, your damage, learning from mail, the gang war and the mission item ratings work again. The game now works fights out on its own server, so the tools use a copy of its fight rules. Every real fight you see is checked against that copy, and if the game changes its rules, leadership gets the usual alert.",
       "Gang war: the game now only sends the next opponent in each district, so only that one gets a win chance.",
@@ -1847,14 +1851,16 @@ function reporter() {
   function familyQueries() {
     if (famQueries && famQueries.family && famQueries.war && famQueries.account) { return Promise.resolve(famQueries); }
     if (famQueriesLoading) { return famQueriesLoading; }
-    var urls = famUrls.slice(), found = { family: null, war: null, account: null };
+    var urls = famUrls.slice(), found = { family: null, war: null, account: null }, idx = gameIndex();
+    if (idx) { urls.unshift(idx); }
     performance.getEntriesByType("resource").forEach(function (e) { if (/\/assets\/family-[\w-]+\.js(\?|$)/.test(e.name) && urls.indexOf(e.name) < 0) { urls.push(e.name); } });
     famQueriesLoading = urls.reduce(function (p, u) {
       return p.then(function () {
-        return import(u).then(function (mod) {
+        return gameModule(u).then(function (mod) {
           Object.keys(mod).forEach(function (k) {
             var f = mod[k], src = typeof f === "function" ? String(f) : "";
-            if (!found.family && /view:`home`/.test(src) && /queryKey/.test(src)) { found.family = f; }
+            if (src.length > 600) { return; } // a whole page, not a query builder
+            if (!found.family && /view:`home`/.test(src) && /queryKey/.test(src) && /queryFn/.test(src)) { found.family = f; }
             if (!found.war && /familyWar\(/.test(src) && /warId/.test(src)) { found.war = f; }
             if (!found.account && /familyAccount\(/.test(src) && /familyId/.test(src)) { found.account = f; }
           });
@@ -2085,6 +2091,78 @@ function reporter() {
   var GAME_CHECK_WAIT = 60000, GAME_CHECK_DAY = DAY, GAME_CHECK_AGAIN = 5 * 60000, GAME_CHECK_NET = 30 * 60000, gameChecking = false;
   var NO_ANSWER = /Failed to fetch|dynamically imported|NetworkError|Load failed|importing a module|no answer from the game/i;
   function gameIndex() { return performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0] || ""; }
+  // Since the game's reset update (Nov 27) most of its shared code is in the main index file and the rest in named chunk files
+  // ("mail-…js"). These find a request or a piece of code wherever it is. Files are fetched and imported the way the game does.
+  var gameTexts = {}, gameMods = {};
+  function gameDir() { return gameIndex().replace(/index-[\w-]+\.js.*$/, ""); }
+  function gameText(url) {
+    if (!gameTexts[url]) { gameTexts[url] = fetch(url).then(function (r) { if (!r.ok) { throw new Error("no answer from the game"); } return r.text(); }).catch(function (e) { delete gameTexts[url]; throw e; }); }
+    return gameTexts[url];
+  }
+  function gameModule(url) {
+    if (!gameMods[url]) { gameMods[url] = import(url).catch(function (e) { delete gameMods[url]; throw e; }); }
+    return gameMods[url];
+  }
+  // The chunk files named name-….js that the game's index lists.
+  function gameChunks(t, name) {
+    var re = new RegExp("(?:^|[^\\w-])(" + name + "-[\\w-]+\\.js)", "g"), out = [], m;
+    while ((m = re.exec(t))) { if (out.indexOf(m[1]) < 0) { out.push(m[1]); } }
+    return out;
+  }
+  // The first game file whose source matches re: the chunks named in names first, then the index, then (with all) every other chunk.
+  function findGameFile(re, names, all) {
+    var idx = gameIndex(), dir = gameDir();
+    if (!idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
+    return gameText(idx).then(function (t) {
+      var first = [];
+      (names || []).forEach(function (n) { gameChunks(t, n).forEach(function (f) { if (first.indexOf(f) < 0) { first.push(f); } }); });
+      var rest = (t.match(/[\w-]+-[\w-]+\.js/g) || []).filter(function (n, i, a) { return a.indexOf(n) === i && !/^index-/.test(n) && first.indexOf(n) < 0; });
+      var look = function (list, i, keep) {
+        if (i >= list.length) { return Promise.resolve(null); }
+        return Promise.all(list.slice(i, i + 10).map(function (n) {
+          var u = dir + n, got = keep ? gameText(u) : fetch(u).then(function (r) { return r.ok ? r.text() : ""; });
+          return got.then(function (src) { return re.test(src) ? { url: u, src: src } : null; }, function () { return null; });
+        })).then(function (hits) { return hits.filter(Boolean)[0] || look(list, i + 10, keep); });
+      };
+      return look(first, 0, true).then(function (hit) { return hit || (re.test(t) ? { url: idx, src: t } : all ? look(rest, 0, false) : null); });
+    });
+  }
+  // Where a name used in a game file comes from: {file, name} when it's imported, null when the file defines it itself.
+  function importOf(src, local) {
+    var re = /import\{([^}]*)\}from"\.\/([\w.-]+\.js)"/g, m;
+    while ((m = re.exec(src))) {
+      var parts = m[1].split(",");
+      for (var i = 0; i < parts.length; i++) { var x = parts[i].trim().split(" as "); if ((x[1] || x[0]) === local) { return { file: m[2], name: x[0] }; } }
+    }
+    return null;
+  }
+  // The function a game file uses under the name local: the imported one, or a server request built the way the file builds it
+  // (name=make({method}).handler(rpc(`id`)), with the game's own make and rpc helpers).
+  function boundFn(src, local) {
+    var dir = gameDir(), imp = importOf(src, local);
+    if (imp) { return gameModule(dir + imp.file).then(function (m) { if (typeof m[imp.name] !== "function") { throw new Error("not found"); } return m[imp.name]; }); }
+    var def = new RegExp("(?:^|[^\\w$])" + local.replace(/\$/g, "\\$") + "=([\\w$]+)\\(\\{method:`(GET|POST)`\\}\\)\\.handler\\(([\\w$]+)\\(`([0-9a-f]{64})`\\)\\)").exec(src);
+    if (!def) { return Promise.reject(new Error("not found")); }
+    var mk = importOf(src, def[1]), rp = importOf(src, def[3]);
+    var helpers = mk && rp ? Promise.all([gameModule(dir + mk.file), gameModule(dir + rp.file)]).then(function (g) { return { make: g[0][mk.name], rpc: g[1][rp.name] }; }) : serverHelpers();
+    return helpers.then(function (h) {
+      if (typeof h.make !== "function" || typeof h.rpc !== "function") { throw new Error("not found"); }
+      return h.make({ method: def[2] }).handler(h.rpc(def[4]));
+    });
+  }
+  // The game's request helpers when a file defines them itself: the index's exports, found by their source.
+  function serverHelpers() {
+    return gameModule(gameIndex()).then(function (mod) {
+      var h = { make: null, rpc: null };
+      Object.keys(mod).forEach(function (k) {
+        var f = mod[k], src = typeof f === "function" ? String(f) : "";
+        if (src.indexOf("/_serverFn/") >= 0 && src.length < 600) { h.rpc = h.rpc || f; } else if (src.indexOf("inputValidator") >= 0 && src.length < 3000) { h.make = h.make || f; }
+      });
+      return h;
+    });
+  }
+  // A lookup that failed: "no answer" errors pass through (tried again later), anything else becomes msg.
+  function lookupFailed(msg) { return function (e) { if (NO_ANSWER.test(String(e && e.message || e))) { throw e; } throw new Error(msg); }; }
   function gameProbes() {
     var loaded = null;
     function family() { // the family's files and data, the way the Family tab gets them
@@ -2100,7 +2178,7 @@ function reporter() {
         if (!client) { findClient(); }
         if (!client) { throw new Error("the game's data can't be reached"); }
         if (!q.family) { return { q: q, fam: null }; }
-        return client.fetchQuery(q.family()).then(function (d) { return { q: q, fam: d && (Array.isArray(d.members) ? d : d.family) }; }, function () { throw new Error("no answer from the game"); });
+        return client.fetchQuery(q.family()).then(function (d) { return { q: q, fam: d && (Array.isArray(d.members) ? d : d.family), none: !!d && !Array.isArray(d.members) && !d.family && !d.ownFamilyId }; }, function () { throw new Error("no answer from the game"); });
       });
       return loaded;
     }
@@ -2117,6 +2195,7 @@ function reporter() {
     }
     return [
       ["Family data and reports", function () { return family().then(function (o) {
+        if (o.none) { return; } // in no family right now: nothing to check
         if (!o.q.family) { throw new Error("the family request wasn't found"); }
         if (!o.fam || !Array.isArray(o.fam.members) || !o.fam.members.some(function (m) { return m && "today" in m && "yesterday" in m; }) || !members(o.fam).some(function (m) { return m.level > 0; })) { throw new Error("the member list has changed"); }
       }); }],
@@ -2219,23 +2298,11 @@ function reporter() {
   var rankingFn = null, recruiting = null, copied = "";
   function playerRanking() {
     if (rankingFn) { return Promise.resolve(rankingFn); }
-    var res = performance.getEntriesByType("resource").map(function (e) { return e.name; });
-    var csf = res.filter(function (n) { return /\/assets\/createServerFn-[\w-]+\.js/.test(n); })[0], idx = res.filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
-    if (!csf || !idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
-    return Promise.all([import(csf), fetch(idx).then(function (r) { return r.text(); })]).then(function (got) {
-      var mod = got[0], rk = (got[1].match(/ranking-[\w-]+\.js/) || [])[0];
-      if (!rk) { throw new Error("the ranking page wasn't found in the game's files"); }
-      return fetch(idx.replace(/index-[\w-]+\.js.*$/, rk)).then(function (r) { return r.text(); }).then(function (t) {
-        var id = (t.match(/handler\(\w\(`([0-9a-f]{64})`\)\),\w+=\(e=\{\}\)=>\w+\(e,\(\)=>/) || [])[1], rpc = null, make = null;
-        Object.keys(mod).forEach(function (k) {
-          var f = mod[k], src = typeof f === "function" ? String(f) : "";
-          if (src.indexOf("/_serverFn/") >= 0) { rpc = f; } else if (src.indexOf("inputValidator") >= 0) { make = f; }
-        });
-        if (!id || !rpc || !make) { throw new Error("the player ranking request wasn't found (the game may have changed)"); }
-        rankingFn = make({ method: "GET" }).handler(rpc(id));
-        return rankingFn;
-      });
-    });
+    var re = /([\w$]+)=[\w$]+\(\{method:`GET`\}\)\.handler\([\w$]+\(`[0-9a-f]{64}`\)\),[\w$]+=\(([\w$]+)=\{\}\)=>[\w$]+\(\2,\(\)=>/;
+    return findGameFile(re, ["ranking"], false).then(function (hit) {
+      if (!hit) { throw new Error("not found"); }
+      return boundFn(hit.src, re.exec(hit.src)[1]);
+    }).then(function (fn) { rankingFn = fn; return fn; }, lookupFailed("the player ranking request wasn't found (the game may have changed)"));
   }
   function runRecruitScan() {
     if (recruiting && recruiting.running) { return; }
@@ -2345,29 +2412,11 @@ function reporter() {
   var inviteFn = null, inviteBusy = {};
   function familyCommand() {
     if (inviteFn) { return Promise.resolve(inviteFn); }
-    var res = performance.getEntriesByType("resource").map(function (e) { return e.name; });
-    var idx = res.filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
-    if (!idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
-    var dir = idx.replace(/index-[\w-]+\.js.*$/, "");
-    return fetch(idx).then(function (r) { return r.text(); }).then(function (t) {
-      var pages = (t.match(/_id-[\w-]+\.js/g) || []).filter(function (n, i, a) { return a.indexOf(n) === i; });
-      return pages.reduce(function (p, n) {
-        return p.then(function (got) {
-          return got || fetch(dir + n).then(function (r) { return r.text(); }).then(function (src) {
-            if (src.indexOf("action:`invite`") < 0) { return null; }
-            var local = (src.match(/mutationFn:e=>([\w$]+)\(\{data:e\}\)/) || [])[1], re = /import\{([^}]*)\}from"\.\/(family-[\w-]+\.js)"/g, m, hit = null;
-            while (local && !hit && (m = re.exec(src))) {
-              m[1].split(",").forEach(function (part) { var x = part.split(" as "); if ((x[1] || x[0]) === local) { hit = { file: m[2], name: x[0] }; } });
-            }
-            return hit && import(dir + hit.file).then(function (mod) { return typeof mod[hit.name] === "function" ? mod[hit.name] : null; });
-          });
-        });
-      }, Promise.resolve(null));
-    }).then(function (fn) {
-      if (!fn) { throw new Error("the game's invite request wasn't found (the game may have changed)"); }
-      inviteFn = fn;
-      return fn;
-    });
+    return findGameFile(/action:`invite`/, ["_id"], false).then(function (hit) {
+      var local = hit && (hit.src.match(/mutationFn:[\w$]+=>([\w$]+)\(\{data:[\w$]+\}\)/) || [])[1];
+      if (!local) { throw new Error("not found"); }
+      return boundFn(hit.src, local);
+    }).then(function (fn) { inviteFn = fn; return fn; }, lookupFailed("the game's invite request wasn't found (the game may have changed)"));
   }
   function sendInvite(p) {
     if (!last) { return Promise.reject(new Error("open the Family tab once, then try again")); }
@@ -2436,24 +2485,11 @@ function reporter() {
   var RMSG_MAX = 450, RMSG_DAYS = 7, msgFn = null, msgBusy = {}, rmsgOpen = false;
   function messageFn() {
     if (msgFn) { return Promise.resolve(msgFn); }
-    var res = performance.getEntriesByType("resource").map(function (e) { return e.name; });
-    var csf = res.filter(function (n) { return /\/assets\/createServerFn-[\w-]+\.js/.test(n); })[0], idx = res.filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
-    if (!csf || !idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
-    return Promise.all([import(csf), fetch(idx).then(function (r) { return r.text(); })]).then(function (got) {
-      var mod = got[0], file = (got[1].match(/(?:^|[^\w-])(mail-[\w-]+\.js)/) || [])[1];
-      if (!file) { throw new Error("the mail page wasn't found in the game's files"); }
-      return fetch(idx.replace(/index-[\w-]+\.js.*$/, file)).then(function (r) { return r.text(); }).then(function (t) {
-        var name = (t.match(/mutationFn:([\w$]+),retry:!1,onError:[^]{0,200}?Your message has been sent/) || [])[1], id = null, rpc = null, make = null;
-        if (name) { id = (t.match(new RegExp("[^\\w$]" + name.replace(/\$/g, "\\$") + "=[\\w$]+\\(\\{method:`POST`\\}\\)\\.handler\\([\\w$]+\\(`([0-9a-f]{64})`\\)\\)")) || [])[1]; }
-        Object.keys(mod).forEach(function (k) {
-          var f = mod[k], src = typeof f === "function" ? String(f) : "";
-          if (src.indexOf("/_serverFn/") >= 0) { rpc = f; } else if (src.indexOf("inputValidator") >= 0) { make = f; }
-        });
-        if (!id || !rpc || !make) { throw new Error("the game's message request wasn't found (the game may have changed)"); }
-        msgFn = make({ method: "POST" }).handler(rpc(id));
-        return msgFn;
-      });
-    });
+    var re = /mutationFn:([\w$]+),retry:!1,onError:[^]{0,200}?Your message has been sent/;
+    return findGameFile(re, ["mail"], true).then(function (hit) {
+      if (!hit) { throw new Error("not found"); }
+      return boundFn(hit.src, re.exec(hit.src)[1]);
+    }).then(function (fn) { msgFn = fn; return fn; }, lookupFailed("the game's message request wasn't found (the game may have changed)"));
   }
   // Asking members who aren't linked to Discord to join. Not linked can also mean they joined but aren't linked yet,
   // so the text asks those to reply with their Discord name. s.dcAsked = {member id: {name, at}}, one ask a week.
@@ -3167,21 +3203,21 @@ function reporter() {
   var specIcons = null, specIconsLoading = false;
   function loadSpecIcons() {
     if (specIcons || specIconsLoading) { return; }
-    var idx = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
+    var idx = gameIndex();
     if (!idx) { return; }
     specIconsLoading = true;
-    fetch(idx).then(function (r) { return r.text(); }).then(function (t) {
-      var m = t.match(/SpecIcon-[\w-]+\.js/);
-      return m ? fetch(idx.replace(/index-[\w-]+\.js.*$/, m[0])).then(function (r) { return r.text(); }) : "";
+    gameText(idx).then(function (t) {
+      var m = gameChunks(t, "SpecIcon")[0];
+      return m ? gameText(gameDir() + m) : t;
     }).then(function (t) {
-      var map = t.match(/\{bully:(\w+|`[^`]*`),tactician:(\w+|`[^`]*`),rogue:(\w+|`[^`]*`)\}/), found = {};
-      if (map) {
+      var re = /\{bully:([\w$]+|`[^`]*`),tactician:([\w$]+|`[^`]*`),rogue:([\w$]+|`[^`]*`)\}/g, map, found = {};
+      while ((map = re.exec(t)) && !found.rogue) {
+        var got = {};
         ["bully", "tactician", "rogue"].forEach(function (k, i) {
-          var v = map[i + 1];
-          if (v.charAt(0) === "`") { found[k] = v.slice(1, -1); return; }
-          var d = t.match(new RegExp("\\b" + v + "=`([^`]*)`"));
-          if (d) { found[k] = d[1]; }
+          var v = map[i + 1], d = v.charAt(0) === "`" ? [0, v.slice(1, -1)] : t.match(new RegExp("(?:^|[^\\w$])" + v.replace(/\$/g, "\\$") + "=`([^`]*)`"));
+          if (d && /^(?:data:image|\/assets\/)/.test(d[1])) { got[k] = d[1]; }
         });
+        if (got.bully && got.tactician && got.rogue) { found = got; } // the map of pictures, not some other per-class table
       }
       specIcons = found; redraw();
     }, function () { specIcons = {}; });
@@ -3289,15 +3325,10 @@ function reporter() {
   // Item names and pictures come from the game's own item table, in its ItemImg script file.
   function loadMqItems() {
     if (mqItems || mqItemsLoading) { return; }
-    var url = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/ItemImg-[\w-]+\.js/.test(n); })[0];
-    if (!url) { return; }
     mqItemsLoading = true;
-    fetch(url).then(function (r) { return r.text(); }).then(function (t) {
-      var map = {}, m, re = /\{id:`([^`]+)`([^{}]*?)\}/g;
-      while ((m = re.exec(t))) {
-        var name = (m[2].match(/name:`([^`]+)`/) || [])[1], img = (m[2].match(/img:`([^`]+)`/) || [])[1];
-        if (name || img) { map[m[1]] = { name: name, img: img }; }
-      }
+    duelTools().then(function (k) {
+      var map = {};
+      Object.keys(k.table).forEach(function (id) { var d = k.table[id]; if (d && (d.name || d.img)) { map[id] = { name: d.name, img: d.img }; } });
       mqItems = map; redraw();
     }, function () { mqItems = {}; });
   }
@@ -3310,7 +3341,7 @@ function reporter() {
   // is how much stronger the item makes you. Equipment is rated against what's in that slot, a weapon against the one you fight with
   // (the game always fights with your best), a skill or accessory as an extra in your combat grid, food as if you ate it now.
   // Stuns, heals and thrown items aren't in the rating; their stats are still listed. The item table and the game's own
-  // "compared with what you have" stats come from its ItemImg file.
+  // "compared with what you have" stats are worked out the way the game's item card does it (itemDelta).
   var itemKit = null, itemKitLoading = false, itemKitError = "", itemRates = {}, ITEM_RATE_MIN = 0.005;
   var ITEM_STAT_NAMES = { attack: "attack", endurance: "endurance", luck: "luck", toughness: "toughness", attackBuffPerc: "attack", enduranceBuffPerc: "endurance", luckBuffPerc: "luck", toughnessBuffPerc: "toughness",
     minDamage: "min damage", maxDamage: "max damage", accuracy: "accuracy", accuracyBuffPerc: "accuracy", critChanceBuffPerc: "crit chance", critDamageBuffPerc: "crit damage", damageBuffPerc: "damage",
@@ -3320,19 +3351,19 @@ function reporter() {
   var ITEM_STAT_SKIP = { durationDays: 1, usedAt: 1, accuracyDebuffRounds: 1, damageDebuffRounds: 1, defenseBuffRounds: 1 };
   function itemTools() {
     if (itemKit) { return Promise.resolve(itemKit); }
-    var url = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/ItemImg-[\w-]+\.js/.test(n); })[0];
-    if (!url) { return Promise.reject(new Error("the game's item file wasn't found, reload the game and try again")); }
-    return Promise.all([duelTools(), import(url)]).then(function (got) {
-      var kit = { fight: got[0], table: null, deltaOf: null };
-      Object.keys(got[1]).forEach(function (k) {
-        var v = got[1][k], src = typeof v === "function" ? String(v) : "", first = v && typeof v === "object" ? v[Object.keys(v)[0]] : null;
-        if (/\.equipment\[/.test(src) && /\.combat\b/.test(src)) { kit.deltaOf = v; }
-        if (first && typeof first === "object" && first.type && Object.keys(v).length > 100) { kit.table = v; }
-      });
-      if (!kit.table || !kit.deltaOf || !kit.fight.fighter || !kit.fight.damage || !kit.fight.stats) { throw new Error("the game's item code wasn't recognised (the game may have changed)"); }
-      itemKit = kit;
-      return kit;
+    return duelTools().then(function (k) {
+      itemKit = { fight: k, table: k.table, deltaOf: function (item, me) { return itemDelta(k, item, me); } };
+      return itemKit;
     });
+  }
+  // An item's stats minus those of what it would replace: the equipment in its slot, or for a weapon the one you fight with.
+  function itemDelta(k, item, me) {
+    var def = k.table[item.id], r = k.itemStats(item), old = null;
+    if (def && def.type === "equipment") { var e = me.equipment && me.equipment[def.kind]; if (!e) { return r; } old = k.itemStats(e); }
+    if (def && def.type === "weapon") { var w = k.weaponOf(me); if (!w || !(me.combat || []).some(function (x) { return x.item === w; })) { return r; } old = k.itemStats(w); }
+    if (!old) { return r; }
+    Object.keys(old).forEach(function (key) { var v = old[key]; if (v != null) { if (r[key] == null) { r[key] = 0; } r[key] -= v; if (r[key] === 0) { delete r[key]; } } });
+    return r;
   }
   // You, with the item put where the game would use it. null for an item that isn't worn, eaten or in the combat grid.
   function meWithItem(def, me, item, at) {
@@ -3634,7 +3665,7 @@ function reporter() {
       ev.push({ type: "fight_result", winners: aWon ? aIds : tIds, losers: aWon ? tIds : aIds, round: rounds });
       return ev;
     }
-    return { fight: fight, damage: damage, fighter: fighter, stats: stats, Rnd: FightDice, itemStats: dep.itemStats, table: dep.table };
+    return { fight: fight, damage: damage, fighter: fighter, stats: stats, Rnd: FightDice, itemStats: dep.itemStats, table: dep.table, weaponOf: dep.weapon };
   }
   // A fighter as the game sends one, with the lists the fight rules expect filled in.
   function fighterData(c, id) {
@@ -3646,34 +3677,36 @@ function reporter() {
   }
   function duelTools() {
     if (duelKit) { return Promise.resolve(duelKit); }
-    var idx = performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
+    var idx = gameIndex();
     if (!idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
-    var dir = idx.replace(/index-[\w-]+\.js.*$/, "");
-    return fetch(idx).then(function (r) { return r.text(); }).then(function (t) {
-      var file = function (name) { var m = t.match(new RegExp("(?:^|[^\\w-])(" + name + "-[\\w-]+\\.js)")); if (!m) { throw new Error("the game's " + name + " file wasn't found (the game may have changed)"); } return dir + m[1]; };
-      var weapon = file("getCharacterWeapon");
-      return Promise.all([import(file("getCharacterStats")), import(weapon), import(file("ItemImg")), import(file("duels")), fetch(weapon).then(function (r) { return r.text(); })]);
-    }).then(function (got) {
-      var only = function (mod) { var f = Object.keys(mod).map(function (k) { return mod[k]; }).filter(function (v) { return typeof v === "function"; }); return f.length === 1 ? f[0] : null; };
-      var items = got[2], dep = { charStats: only(got[0]), weapon: only(got[1]), table: null, itemStats: null, inactive: null };
-      Object.keys(items).forEach(function (k) {
-        var v = items[k], src = typeof v === "function" ? String(v) : "";
-        if (v && typeof v === "object" && v.tnt && v.tnt.type) { dep.table = v; }
-        if (/camouflage_suit/.test(src) && /hitChanceReductionPerc/.test(src)) { dep.itemStats = v; }
-      });
-      // The game's weapon pick skips grid items it doesn't count, with an ItemImg check: the same check decides which items get thrown.
-      var imp = (got[4].match(/import\{([^}]*)\}from"\.\/ItemImg-[\w-]+\.js"/) || [])[1], use = got[4].match(/\.find\([\w$]+=>[\w$]+\([\w$]+\.item\)&&!([\w$]+)\([\w$]+,/);
-      if (imp && use) {
-        imp.split(",").forEach(function (p) { var m = p.trim().match(/^([\w$]+)(?: as ([\w$]+))?$/); if (m && (m[2] || m[1]) === use[1] && typeof items[m[1]] === "function") { dep.inactive = items[m[1]]; } });
-      }
+    return gameText(idx).then(function (t) {
+      var urls = [];
+      ["getCharacterStats", "getCharacterWeapon", "ItemImg", "duels"].forEach(function (n) { gameChunks(t, n).forEach(function (f) { urls.push(gameDir() + f); }); });
+      urls.push(idx);
+      return Promise.all(urls.map(gameModule));
+    }).then(function (mods) {
+      var all = [];
+      mods.forEach(function (m) { Object.keys(m).forEach(function (k) { var v = m[k]; all.push({ v: v, src: typeof v === "function" ? String(v) : "" }); }); });
+      var pick = function (test) { for (var i = 0; i < all.length; i++) { try { if (test(all[i].v, all[i].src)) { return all[i].v; } } catch (e) {} } return null; };
+      var dep = {
+        charStats: pick(function (v, s) { return s.length < 3000 && /crit_chance/.test(s) && /equipment/.test(s) && /combat/.test(s); }),
+        weapon: pick(function (v, s) { return s.length < 400 && /\.combat\.find\(/.test(s) && /\.item\)&&!/.test(s); }),
+        table: pick(function (v) { return v && typeof v === "object" && v.tnt && v.tnt.type; }),
+        itemStats: pick(function (v, s) { return s.length < 3000 && /camouflage_suit/.test(s) && /hitChanceReductionPerc/.test(s); }),
+        inactive: null
+      };
+      // The game's weapon pick skips grid items it doesn't count; that same check decides which items get thrown.
+      var skip = dep.weapon && (String(dep.weapon).match(/\.item\)&&!([\w$]+)\(/) || [])[1];
+      dep.inactive = skip && pick(function (v, s) { return s.indexOf("function " + skip + "(") === 0; }) || pick(function (v, s) { return /^function [\w$]+\(([\w$]+),([\w$]+)\)\{return [\w$]+\(\1,\2\)!==void 0\}$/.test(s); });
       if (!dep.charStats || !dep.weapon || !dep.table || !dep.itemStats || !dep.inactive) { throw new Error("the game's fighter data wasn't recognised (the game may have changed)"); }
       var kit = fightEngine(dep);
       kit.opponent = null; kit.duel = null;
-      // Building a query's options sends nothing, so the opponent query can be told apart by its key.
-      Object.keys(got[3]).forEach(function (k) {
-        var f = got[3][k];
-        if (typeof f !== "function") { return; }
-        try { var o = f({ data: { id: 1 } }); if (o && o.queryKey && /opponent/i.test(JSON.stringify(o.queryKey))) { kit.opponent = f; } else if (o && o.queryKey && o.queryKey[0] === "getDuelFn") { kit.duel = f; } } catch (e) {}
+      all.forEach(function (x) {
+        if (!kit.duel && x.src.length < 300 && /queryKey:[\w$]+\.duel\(/.test(x.src)) { kit.duel = x.v; }
+        // The opponent query's builder hides its key: only builders of that shape get tried, and building a query's options sends nothing.
+        if (!kit.opponent && x.src.length < 200 && /^\(\.\.\.([\w$]+)\)=>[\w$]+\(\1\[0\]\?\.data,/.test(x.src)) {
+          try { var o = x.v({ data: { id: 1 } }); if (o && o.queryKey && /opponent/i.test(JSON.stringify(o.queryKey))) { kit.opponent = x.v; } } catch (e) {}
+        }
       });
       if (!kit.opponent) { throw new Error("the game's duel code wasn't recognised (the game may have changed)"); }
       duelKit = kit;
@@ -3955,23 +3988,11 @@ function reporter() {
   var mailFn = null;
   function mailboxFn() {
     if (mailFn) { return Promise.resolve(mailFn); }
-    var res = performance.getEntriesByType("resource").map(function (e) { return e.name; });
-    var csf = res.filter(function (n) { return /\/assets\/createServerFn-[\w-]+\.js/.test(n); })[0], idx = res.filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0];
-    if (!csf || !idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
-    return Promise.all([import(csf), fetch(idx).then(function (r) { return r.text(); })]).then(function (got) {
-      var mod = got[0], file = (got[1].match(/(?:^|[^\w-])(mail-[\w-]+\.js)/) || [])[1]; // not the end of "verify-email-…"
-      if (!file) { throw new Error("the mail page wasn't found in the game's files"); }
-      return fetch(idx.replace(/index-[\w-]+\.js.*$/, file)).then(function (r) { return r.text(); }).then(function (t) {
-        var id = (t.match(/handler\(\w+\(`([0-9a-f]{64})`\)\),\w+=\(\w+,\w+\)=>\w+\(\{queryKey:\w+\.mailbox/) || [])[1], rpc = null, make = null;
-        Object.keys(mod).forEach(function (k) {
-          var f = mod[k], src = typeof f === "function" ? String(f) : "";
-          if (src.indexOf("/_serverFn/") >= 0) { rpc = f; } else if (src.indexOf("inputValidator") >= 0) { make = f; }
-        });
-        if (!id || !rpc || !make) { throw new Error("the mail request wasn't found (the game may have changed)"); }
-        mailFn = make({ method: "POST" }).handler(rpc(id));
-        return mailFn;
-      });
-    });
+    var re = /([\w$]+)=[\w$]+\(\{method:`POST`\}\)\.handler\([\w$]+\(`[0-9a-f]{64}`\)\),[\w$]+=\([\w$]+,[\w$]+\)=>[\w$]+\(\{queryKey:[\w$]+\.mailbox/;
+    return findGameFile(re, ["mail", "notification"], true).then(function (hit) {
+      if (!hit) { throw new Error("not found"); }
+      return boundFn(hit.src, re.exec(hit.src)[1]);
+    }).then(function (fn) { mailFn = fn; return fn; }, lookupFailed("the mail request wasn't found (the game may have changed)"));
   }
   // Goes through the newest pages of the duel mail and learns from each fight it hasn't seen. Only reads, like clicking "view" on each.
   function runDuelLearn() {
