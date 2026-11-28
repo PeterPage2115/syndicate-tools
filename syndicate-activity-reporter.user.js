@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.39.0
+// @version      2.40.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.39.0";
+  var VERSION = "2.40.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.0": [
+      "The leaderboard's records start over for the new server: best day, streaks, family best day, wars, last week's #1, best honor rank and most honor now only count from the reset on 27 Nov. The old server's numbers are kept in the backup but no longer shown.",
+      "The same happens by itself if the family is ever founded again."
+    ],
     "2.39.0": [
       "Works again after the game's reset update: family data, honor ranks, war alerts, donations, invites, recruit and duel scans, duel win chances, your damage, learning from mail and the gang war. The game had moved most of its code into one big file, and the tools now find what they need wherever it is.",
       "While you're in no family (after the reset, until someone reaches level 15), the family checks no longer report the game as broken."
@@ -898,6 +902,28 @@ function reporter() {
       });
     }
   }
+  // A new family starts the history and the records over. The game reset everyone on 27 Nov 2026 (new characters with new
+  // ids, a new family), so the first time a version with this runs, days before then move out too. s.famId = the family
+  // they count for. The old days and records go to their own storage key (OLD_KEY), so they don't slow down every load(),
+  // and into the backup file.
+  var GAME_RESET = "2026-11-27", OLD_KEY = KEY + "-old";
+  function newSeason() {
+    if (!last || !last.fam || last.fam.id == null) { return; }
+    var s = load(), id = String(last.fam.id), h = s.hist || {};
+    if (s.famId === id) { return; }
+    var gone = Object.keys(h).filter(function (k) { return s.famId || k < GAME_RESET; });
+    if (gone.length || s.famId) {
+      var old = { until: dayKey(Date.now()), famId: s.famId || null, hist: {}, records: s.records || null };
+      gone.forEach(function (k) { old.hist[k] = h[k]; delete h[k]; });
+      try { localStorage.setItem(OLD_KEY, JSON.stringify(old)); } catch (e) {}
+      s.hist = h;
+      ["records", "recordSaid", "rankSeen", "overTier", "overSaid", "memHonor", "memHonorAt"].forEach(function (k) { delete s[k]; });
+      ensureRecords(s);
+      boardNext = 0;
+    }
+    s.famId = id;
+    save(s);
+  }
   // Days in a row at 0 points, counting back from the day before `upTo` (a day start). A day without data ends the run.
   function idleDays(s, id, upTo) {
     var n = 0;
@@ -1294,6 +1320,7 @@ function reporter() {
   function backupData() {
     var data = { app: "syndicate-tools", version: VERSION, savedAt: new Date().toISOString(), activity: load() };
     try { data.missionReader = JSON.parse(localStorage.getItem("mr-reader") || "null"); } catch (e) {}
+    try { var old = JSON.parse(localStorage.getItem(OLD_KEY) || "null"); if (old) { data.oldServer = old; } } catch (e) {}
     return data;
   }
   function downloadBackup() {
@@ -6235,6 +6262,7 @@ function reporter() {
       if (fam && Array.isArray(fam.members)) { fresh = { fam: fam, at: last.query.state.dataUpdatedAt, query: last.query }; }
     }
     if (fresh) { last = fresh; trackDay(members(fresh.fam), fresh.at); }
+    newSeason();
     recordHistory();
     autoSend();
     autoWeekly();
