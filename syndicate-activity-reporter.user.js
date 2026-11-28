@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.6
+// @version      2.41.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.6";
+  var VERSION = "2.41.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.41.0": [
+      "Members can now get their own Family panel: missions, gang war, timers, today's gains, their own activity points and their damage. It has none of the leader parts and posts nothing. Install link and steps: https://github.com/albidzn/syndicate-tools#the-family-panel-for-members",
+      "Nothing changes in this panel."
+    ],
     "2.40.6": [
       "War win chances now say they come from our old-server wars. Once we've fought 10 wars on the new server, those take over."
     ],
@@ -290,7 +294,11 @@ function reporter() {
       "New versions are announced here, like this one."
     ]
   };
-  var KEY = "syn-activity";
+  // The member edition (syndicate-family-panel.user.js) is this same script with EDITION set to "member" by tools/build-member.js:
+  // only the personal tabs (missions, gang war, timers, today) and a read-only Activity list, with nothing posted to Discord,
+  // no scans of other players and nothing done in the game. It saves under its own key, so it never sees a leader's webhooks.
+  var EDITION = "leader", MEMBER = EDITION === "member";
+  var KEY = MEMBER ? "syn-member" : "syn-activity";
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
   var FULL = 100; // 100 activity points in a day earn the full family bonus (members can go past it)
@@ -303,7 +311,7 @@ function reporter() {
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { return {}; } }
   function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   // 2.35.0: the game bans automation, so the features that acted in the game by themselves were removed, and their saved switches with them.
-  (function () {
+  if (!MEMBER) (function () {
     var s = load(), gone = false;
     ["autoBoost", "autoTry", "autoAttack", "joined", "joinTry"].forEach(function (k) { if (k in s) { delete s[k]; gone = true; } });
     if (s.fx && "autojoin" in s.fx) { delete s.fx.autojoin; gone = true; }
@@ -1730,6 +1738,7 @@ function reporter() {
   var BAR = "/game/godfather", DUELS = "/game/duel", GANGWAR = "/game/gangwar", startPath = location.pathname.replace(/\/+$/, "");
   var area = startPath === BAR || startPath === DUELS ? "personal" : "family", personalTab = startPath === DUELS ? "duels" : "missions";
   if (startPath === GANGWAR) { area = "personal"; personalTab = "gang"; }
+  if (MEMBER) { area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } }
 
   // Level and gold when a day ended, from its history: the first ones seen after it, not changed later. was = what to use otherwise.
   function atDayEnd(s, day, id, was) {
@@ -2106,7 +2115,7 @@ function reporter() {
   var KEEP = 3 * 60 * 1000;
   function keepFresh() {
     var s = load(), q = last && last.query;
-    if (!(s.warHook || s.boardHook || s.lvHook || box) || !q || q.state.fetchStatus === "fetching" || Date.now() - q.state.dataUpdatedAt < KEEP) { return; }
+    if (!(MEMBER ? box : s.warHook || s.boardHook || s.lvHook || box) || !q || q.state.fetchStatus === "fetching" || Date.now() - q.state.dataUpdatedAt < KEEP) { return; }
     if (typeof q.fetch === "function" && q.options && q.options.queryFn) { q.fetch().catch(function () {}); }
   }
   // The docked panel can open on any game page, where the game hasn't loaded the family yet: load it through the game's own
@@ -2166,7 +2175,7 @@ function reporter() {
   // Overnight safety on the PC that keeps Discord up to date (the one keepFresh runs on): when the family numbers haven't
   // refreshed for 15 minutes, reload the game, but only while nobody is using it, the internet works, and at most every 15 minutes.
   var STUCK = 15 * 60 * 1000, IDLE_USER = 5 * 60 * 1000, lastInput = Date.now(), reloading = false, awakeSince = Date.now(), lastCheck = Date.now();
-  ["pointerdown", "keydown", "wheel"].forEach(function (k) { window.addEventListener(k, function () { lastInput = Date.now(); }, true); });
+  if (!MEMBER) { ["pointerdown", "keydown", "wheel"].forEach(function (k) { window.addEventListener(k, function () { lastInput = Date.now(); }, true); }); }
   function checkStuck() {
     var s = load(), at = last ? last.at : STARTED, now = Date.now();
     if (now - lastCheck > 2 * 60000) { awakeSince = now; } // the PC slept (or the tab was frozen): give the refresh its chance first
@@ -3223,7 +3232,7 @@ function reporter() {
     + "#ID button.name{border:0;padding:0;background:none;font:inherit;text-transform:none;letter-spacing:0;color:var(--fg);cursor:copy;text-align:left}#ID button.name:hover{color:var(--accent)}#ID td a{text-decoration:none}#ID a.who{color:inherit}#ID a.who:hover{color:var(--accent);text-decoration:underline}"
     + "#ID button.inv{margin:0;padding:2px 8px;font-size:10.5px}#ID .invd{font-size:11px;color:var(--up);white-space:nowrap;cursor:help}#ID tr.done td:nth-child(2){opacity:.6}"
     + "#ID .free{display:inline-block;font-size:11px;color:var(--up);white-space:nowrap}#ID tr.off .free{opacity:1}#ID .free.now{color:#93d36d}#ID tr.off td:nth-child(2){opacity:1}#ID tr.off td:nth-child(2) > :not(.free){opacity:.45}"
-    + "#ID .top{display:flex;align-items:center;gap:6px;cursor:move;user-select:none}#ID .grow{flex:1}"
+    + "#ID .top{display:flex;align-items:center;gap:6px;cursor:move;user-select:none}#ID .grow{flex:1}#ID .mtitle{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     + "#ID .t{font:600 11px/1.3 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}"
     + "#ID .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 8px}#ID .stats.five{grid-template-columns:repeat(5,1fr);gap:5px}#ID .stats.five .stat{padding:6px 6px}#ID .stats.five .stat b{font-size:20px;white-space:nowrap}"
     + "#ID .stat b.wk i{display:inline-flex;vertical-align:1px;margin-right:2px;opacity:.85}#ID .stat b.wk i svg{width:12px;height:12px}#ID .stat[data-tip]{cursor:help}"
@@ -4434,6 +4443,17 @@ function reporter() {
     return sum;
   }
   function todayNum(v) { return v ? Math.round(v).toLocaleString("en-US") : "<span style='color:var(--muted)'>–</span>"; }
+  // Member edition, under Today: your own activity points (from the family list), your streak and your last 14 days.
+  function myActivityHtml(s) {
+    var h = "<div class='dqhead' style='margin-top:12px'><span class='t grow'>Your activity points</span><span>day resets in " + untilReset() + "</span></div>";
+    var mine = last && members(last.fam).filter(isMe)[0];
+    if (!mine) { return h + "<div class='mqnote'>Open the game's Family tab once to load your activity.</div>"; }
+    var mid = dayStart(Date.now()), left = Math.max(0, FULL - mine.today);
+    return h + "<div class='dqfacts'>Today <b class='" + apClass(mine.today) + "'>" + mine.today + "</b> · Yesterday <b>" + mine.yesterday + "</b> · "
+      + (left ? "<b>" + left + "</b> more for the full family bonus" : "✅ Full family bonus reached") + "</div>"
+      + "<table class='mem'><tbody><tr class='trend'><td>" + trendHtml(s, mine, mid, null) + "</td></tr></tbody></table>"
+      + "<div class='mqnote'>The bars fill in as you play: a day is saved when the game is open after the next reset. Yesterday always comes from the game.</div>";
+  }
   function todayHtml() {
     var me = duelMe() || todayMeOf(client && client.getQueryData && client.getQueryData(["getMe"]));
     if (!me) { return "<div class='mqnote'>Your player data hasn't loaded yet.</div>"; }
@@ -4759,7 +4779,7 @@ function reporter() {
     if (!box || !document.body.contains(box)) {
       box = document.createElement("div");
       box.id = ID;
-      showPlanner = showRecruits = showRanks = false; memberQuery = memberFilter = trendId = ""; // a freshly opened panel starts on Activity
+      if (!MEMBER) { showPlanner = showRecruits = showRanks = false; memberQuery = memberFilter = trendId = ""; } // a freshly opened panel starts on Activity
       box.addEventListener("click", onClick);
       box.addEventListener("pointerdown", onDown);
       box.addEventListener("pointermove", onMove);
@@ -4775,26 +4795,21 @@ function reporter() {
       document.body.appendChild(box);
     }
     loadSpecIcons();
-    var s = load(), sortBy = SORTS[s.sort] ? s.sort : "today", html = "<style>" + css.replace(/#ID/g, "#" + ID) + "</style>";
+    var s = load(), html = "<style>" + css.replace(/#ID/g, "#" + ID) + "</style>";
     var close = "<button type='button' class='icon' data-close title='Close'>&times;</button>";
-    box.className = city() + (s.min ? " min" : "") + fxClasses(s);
+    box.className = city() + (s.min ? " min" : "") + (MEMBER ? (alertNow(s) ? " redalert" : "") : fxClasses(s));
     fxStyle();
-    var st = status(s), list = last ? members(last.fam) : [], start = gainsToday(s);
-    list.forEach(function (m) { m.levels = start && m.id in start ? m.level - start[m.id] : null; });
-    var full = list.filter(function (m) { return m.today >= FULL; }).length;
-    var total = list.reduce(function (a, m) { return a + m.today; }, 0);
-    var gained = list.reduce(function (a, m) { return a + Math.max(0, m.levels || 0); }, 0);
+    var list = last ? members(last.fam) : [], full = list.filter(function (m) { return m.today >= FULL; }).length;
 
     if (s.min) {
       box.innerHTML = html + "<div class='top' title='" + DRAG_TIP + "'>" + minChips(s, list, full) + "<span class='minbtn'>" + "<button type='button' class='icon' data-min title='Expand'>&#9662;</button>" + close + "</span></div>";
       place(); tipTitles();
       return;
     }
-    var view = last && showRecruits ? "recruits" : last && showPlanner ? "planner" : last && showRanks ? "ranks" : "activity";
-    if (view !== "activity" && area !== "personal") { box.className += " wide"; }
-    html += "<div class='top' title='" + DRAG_TIP + "'><span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
+    if (MEMBER) { area = "personal"; }
+    html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>🎩 " + esc(last && last.fam.name || "Family") + " panel</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
-    }).join("") + "</span><span class='grow'></span>"
+    }).join("") + "</span>") + "<span class='grow'></span>"
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
     if (showVol) {
@@ -4803,14 +4818,25 @@ function reporter() {
         + "<b class='vv'>" + (volume ? volume + "%" : "Off") + "</b></div>";
     }
     html += alertHtml(s) + missionBarHtml();
-    if (area === "personal") {
-      html += "<div class='tabs'>" + [["missions", "🎯 Missions"], ["duels", "⚔️ Duels"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"]].map(function (o) {
+    if (MEMBER || area === "personal") {
+      html += "<div class='tabs'>" + (MEMBER ? [["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["damage", "💥 Damage"]]
+        : [["missions", "🎯 Missions"], ["duels", "⚔️ Duels"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"]]).map(function (o) {
         return "<button type='button' data-ptab='" + o[0] + "'" + (personalTab === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
       }).join("") + "</div>";
-      box.innerHTML = html + (personalTab === "duels" ? duelHtml(s) : personalTab === "gang" ? gangHtml(s) : personalTab === "timers" ? timersHtml(s) : personalTab === "today" ? todayHtml() : missionHtml()) + "<div class='ver'>Activity v" + VERSION + "</div>";
+      var pt = personalTab;
+      box.innerHTML = html + (MEMBER
+        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() + myActivityHtml(s) : missionHtml())
+        : (pt === "duels" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() : missionHtml()))
+        + "<div class='ver'>" + (MEMBER ? "Family panel" : "Activity") + " v" + VERSION + "</div>";
       place(); tipTitles();
       return;
     }
+    var st = status(s), sortBy = SORTS[s.sort] ? s.sort : "today", start = gainsToday(s);
+    list.forEach(function (m) { m.levels = start && m.id in start ? m.level - start[m.id] : null; });
+    var total = list.reduce(function (a, m) { return a + m.today; }, 0);
+    var gained = list.reduce(function (a, m) { return a + Math.max(0, m.levels || 0); }, 0);
+    var view = last && showRecruits ? "recruits" : last && showPlanner ? "planner" : last && showRanks ? "ranks" : "activity";
+    if (view !== "activity") { box.className += " wide"; }
     // The views as tabs right under the title, so switching never needs scrolling.
     if (last) {
       html += "<div class='tabs'>" + [["activity", "data-home", "📊 Activity"], ["planner", "data-planner", "⚔️ War planner"], ["recruits", "data-recruits", "🧲 Recruits"], ["ranks", "data-ranks", "👑 Ranks"]].map(function (o) {
@@ -5127,12 +5153,14 @@ function reporter() {
       var vv = box.querySelector(".vv"); if (vv) { vv.textContent = volume ? volume + "%" : "Off"; }
       return;
     }
+    if (MEMBER) { return; }
     if (t.hasAttribute("data-fxvol")) { if (fxMaster) { fxMaster.gain.value = fxGain(+t.value); } return; }
     if (t.hasAttribute("data-msearch")) { memberQuery = t.value; applyMemberFilter(); }
   }
   function onChange(ev) {
     var t = ev.target, k = t && t.getAttribute && t.getAttribute("data-rf");
     if (t && t.hasAttribute && t.hasAttribute("data-volslider")) { var sv = load(); sv.volume = +t.value; save(sv); setVolume(sv.volume); t.blur(); redraw(); return; }
+    if (MEMBER) { return; }
     if (t && t.hasAttribute && t.hasAttribute("data-fxvol")) { var sf = load(); sf.fxVol = +t.value; save(sf); if (fxMaster) { fxMaster.gain.value = fxGain(sf.fxVol); } t.blur(); fxSound("ping", true); return; }
     if (t && t.hasAttribute && t.hasAttribute("data-voicecall")) { var sc = load(); sc.voiceCall = t.value.trim(); save(sc); t.blur(); speakNice(say("vGreet", { part: "evening", name: spokenName(fxMe().name) }), true); redraw(); return; }
     if (t && t.hasAttribute && t.hasAttribute("data-voicepick")) { var sp = load(); sp.voiceName = t.value; save(sp); speak(say("vGreet", { part: "evening", name: spokenName(fxMe().name) }), true); return; }
@@ -5159,18 +5187,19 @@ function reporter() {
       return;
     }
     if (t.hasAttribute("data-close")) { closed = true; if (box) { box.remove(); box = null; } setDock(0); tipX = -1; showTip(); return; }
-    if (t.hasAttribute("data-mfilter")) { memberFilter = t.getAttribute("data-mfilter"); redraw(); return; }
-    if (t.hasAttribute("data-buyboost")) { buyBoost(t.getAttribute("data-buyboost")); return; }
     if (t.hasAttribute("data-min")) { s.min = !s.min; save(s); redraw(); return; }
     if (t.hasAttribute("data-vol")) { showVol = !showVol; redraw(); return; }
-    if (t.hasAttribute("data-area")) { area = t.getAttribute("data-area"); redraw(); return; }
     if (t.hasAttribute("data-mqmode")) { setMqMode(t.getAttribute("data-mqmode")); redraw(); return; }
     if (t.hasAttribute("data-ptab")) { personalTab = t.getAttribute("data-ptab"); redraw(); return; }
+    if (t.hasAttribute("data-gangscan")) { runGangScan(); return; }
+    if (MEMBER) { return; } // the member edition has no other buttons
+    if (t.hasAttribute("data-area")) { area = t.getAttribute("data-area"); redraw(); return; }
+    if (t.hasAttribute("data-mfilter")) { memberFilter = t.getAttribute("data-mfilter"); redraw(); return; }
+    if (t.hasAttribute("data-buyboost")) { buyBoost(t.getAttribute("data-buyboost")); return; }
     if (t.hasAttribute("data-duelrange")) { duelRange = +t.getAttribute("data-duelrange"); redraw(); return; }
     if (t.hasAttribute("data-duelscan")) { runDuelScan(); return; }
     if (t.hasAttribute("data-duelfilter")) { duelFilter = +t.getAttribute("data-duelfilter"); redraw(); return; }
     if (t.hasAttribute("data-duelsort")) { duelSort = t.getAttribute("data-duelsort"); redraw(); return; }
-    if (t.hasAttribute("data-gangscan")) { runGangScan(); return; }
     if (t.hasAttribute("data-duellearn")) { runDuelLearn(); return; }
     if (t.hasAttribute("data-dueladvice")) { runDuelAdvice(); return; }
     if (t.hasAttribute("data-away")) { setAway(t.getAttribute("data-away")); return; }
@@ -5598,14 +5627,16 @@ function reporter() {
       + (elListNote ? "<div style='font-size:11.5px;color:var(--muted)'>" + esc(elListNote) + "</div>" : "")
       + (elNote ? "<div class='st bad'>" + esc(elNote) + "</div>" : "");
   }
-  ["pointerdown", "keydown"].forEach(function (k) {
-    window.addEventListener(k, function () {
-      if (!voiceWaiting) { return; }
-      var w = voiceWaiting; voiceWaiting = null;
-      if (Date.now() - w.at < 60000) { setTimeout(function () { if (w.nice) { speakNice(w.parts); } else { speak(w.text); } }, 50); }
-    }, true);
-  });
-  if (window.speechSynthesis) { speechSynthesis.onvoiceschanged = function () { if (showExtras) { redraw(); } }; }
+  if (!MEMBER) {
+    ["pointerdown", "keydown"].forEach(function (k) {
+      window.addEventListener(k, function () {
+        if (!voiceWaiting) { return; }
+        var w = voiceWaiting; voiceWaiting = null;
+        if (Date.now() - w.at < 60000) { setTimeout(function () { if (w.nice) { speakNice(w.parts); } else { speak(w.text); } }, 50); }
+      }, true);
+    });
+    if (window.speechSynthesis) { speechSynthesis.onvoiceschanged = function () { if (showExtras) { redraw(); } }; }
+  }
   // Spoken once when a timer runs out. s.voiceDue = {what: when it's due while waiting, minus that once said}, so a reload or a second tab doesn't say it twice.
   // A timer never seen counting down here, or that ran out over 10 minutes ago, isn't news. Energy is said once each time it fills up, also if it was already full.
   var REMIND_LINES = { gang: "Gang war is ready.", survival: "Survival is ready.", wanted: "Your wanted attack is ready.", duel: "Your free duel is ready.", energy: "Your energy is full.",
@@ -6028,11 +6059,13 @@ function reporter() {
 
   // ----- The secret code: up up down down left right left right B A. -----
   var CODE = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"], codeAt = 0;
-  window.addEventListener("keydown", function (e) {
-    var k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    codeAt = k === CODE[codeAt] ? codeAt + 1 : k === CODE[0] ? 1 : 0;
-    if (codeAt === CODE.length) { codeAt = 0; playMatrix(); }
-  }, true);
+  if (!MEMBER) {
+    window.addEventListener("keydown", function (e) {
+      var k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      codeAt = k === CODE[codeAt] ? codeAt + 1 : k === CODE[0] ? 1 : 0;
+      if (codeAt === CODE.length) { codeAt = 0; playMatrix(); }
+    }, true);
+  }
   function playMatrix() {
     if (document.getElementById("syn-matrix")) { return; }
     fxStyle();
@@ -6336,28 +6369,8 @@ function reporter() {
     playIntro();
   }
 
-  // Runs every few seconds on every game page: keeps the latest family numbers, tracks today's levels,
-  // sends the daily report, and shows the panel on the Family tab only.
-  function tick() {
-    var path = location.pathname.replace(/\/+$/, "");
-    if (path !== lastPath) { // closed stays closed until the Family tab or the bar is opened again
-      lastPath = path;
-      if (path === PAGE || path === BAR || path === DUELS) {
-        closed = false; area = path === PAGE ? "family" : "personal";
-        if (path !== PAGE) { personalTab = path === DUELS ? "duels" : "missions"; }
-      }
-      if (path === GANGWAR) { area = "personal"; personalTab = "gang"; }
-    }
-    var fresh = readFamily();
-    // The game may drop the family data from its cache after leaving the tab; a refresh by keepFresh still lands on the query itself.
-    if (!fresh && last && last.query && last.query.state.dataUpdatedAt > last.at) {
-      var d = last.query.state.data, fam = d && (Array.isArray(d.members) ? d : d.family);
-      if (fam && Array.isArray(fam.members)) { fresh = { fam: fam, at: last.query.state.dataUpdatedAt, query: last.query }; }
-    }
-    if (fresh) { last = fresh; trackDay(members(fresh.fam), fresh.at); }
-    newSeason();
-    newIds();
-    recordHistory();
+  // Everything for leaders: Discord posts, scans, backups, war alerts. The member edition runs none of it.
+  function leaderJobs() {
     autoSend();
     autoWeekly();
     checkWars();
@@ -6386,27 +6399,53 @@ function reporter() {
     checkOffline();
     checkStuck();
     checkGameUpdate();
+  }
+  // Runs every few seconds on every game page: keeps the latest family numbers, tracks today's levels,
+  // sends the daily report, and shows the panel on the Family tab only.
+  function tick() {
+    var path = location.pathname.replace(/\/+$/, "");
+    if (path !== lastPath) { // closed stays closed until the Family tab or the bar is opened again
+      lastPath = path;
+      if (path === PAGE || path === BAR || path === DUELS) {
+        closed = false; area = path === PAGE ? "family" : "personal";
+        if (path !== PAGE) { personalTab = path === DUELS ? "duels" : "missions"; }
+      }
+      if (path === GANGWAR) { area = "personal"; personalTab = "gang"; }
+      if (MEMBER) { area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } }
+    }
+    var fresh = readFamily();
+    // The game may drop the family data from its cache after leaving the tab; a refresh by keepFresh still lands on the query itself.
+    if (!fresh && last && last.query && last.query.state.dataUpdatedAt > last.at) {
+      var d = last.query.state.data, fam = d && (Array.isArray(d.members) ? d : d.family);
+      if (fam && Array.isArray(fam.members)) { fresh = { fam: fam, at: last.query.state.dataUpdatedAt, query: last.query }; }
+    }
+    if (fresh) { last = fresh; trackDay(members(fresh.fam), fresh.at); }
+    newSeason();
+    if (!MEMBER) { newIds(); }
+    recordHistory();
+    if (!MEMBER) { leaderJobs(); } else { keepFresh(); }
     tabTitle();
     readMissions();
     trackFamXp();
-    learnDuels();
-    checkSeenFights();
     rememberTimers();
     hookToday();
-    fxTick();
+    if (!MEMBER) { learnDuels(); checkSeenFights(); fxTick(); }
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
     if (drag) { return; }
     if (box && document.activeElement && box.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { return; } // don't wipe what's being typed
-    if (showLinks && box && document.body.contains(box) && lastKey) { return; } // nor unsaved links while that list is open
-    var s = load(); delete s.seen; delete s.lock; delete s.pos; delete s.hist; delete s.recruitHist; delete s.boardLock; delete s.weekLock;
-    var key = JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + sending + error + note + diag
+    if (!MEMBER && showLinks && box && document.body.contains(box) && lastKey) { return; } // nor unsaved links while that list is open
+    var s = load(); delete s.pos; delete s.hist;
+    if (!MEMBER) { delete s.seen; delete s.lock; delete s.recruitHist; delete s.boardLock; delete s.weekLock; }
+    var key = MEMBER ? JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + diag + showVol + personalTab + missionState()
+      + (personalTab === "missions" ? missionKey() : "") + (personalTab === "today" ? todayRaw() : "") + JSON.stringify(gangState) + JSON.stringify(missions) + mqMode() + city() + Math.floor(Date.now() / 60000)
+      : JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + sending + error + note + diag
       + warBusy + warError + boardBusy + boardError + lvError + apError + JSON.stringify(fails) + JSON.stringify(last && famProgress(last.fam)) + showSetup + showLinks + showPlanner + showRecruits + showRanks + showVol + showExtras + memberFilter + trendId + area + personalTab + missionState() + (area === "personal" && personalTab === "missions" ? missionKey() : "") + (area === "personal" && personalTab === "today" ? todayRaw() : "") + duelRange + duelFilter + duelSort + JSON.stringify(duelState) + JSON.stringify(gangState) + JSON.stringify(learnState) + JSON.stringify(adviceState) + JSON.stringify(missions) + mqMode() + copied + JSON.stringify(scanning) + JSON.stringify(recruiting) + city() + Math.floor(Date.now() / 60000);
     if (box && document.body.contains(box) && key === lastKey) { return; }
     lastKey = key;
     draw();
-    maybeIntro();
+    if (!MEMBER) { maybeIntro(); }
   }
   var resizeTimer = 0;
   window.addEventListener("resize", function () { place(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes

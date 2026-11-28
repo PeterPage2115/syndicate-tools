@@ -1,0 +1,7 @@
+{
+  "name": "syndicate-tools",
+  "private": true,
+  "description": "Builds the member edition of the Syndicate panel: npm install, then npm run build-member",
+  "scripts": { "build-member": "node tools/build-member.js" },
+  "devDependencies": { "acorn": "8.12.1" }
+}
