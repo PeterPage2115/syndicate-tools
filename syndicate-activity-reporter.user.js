@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.41.0
+// @version      2.42.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.41.0";
+  var VERSION = "2.42.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.42.0": [
+      "War planner: 🔍 Check with gear. For a scheduled war it loads everyone registered on both sides with their real stats and gear, and plays the war out 300 times the way the game fights it: weakest fighters first, the winner keeps their health, both sides throw items, coaches add starting health. It shows the win %, how many of ours we'd lose and their most dangerous fighter. Checked against our first war: it predicted the win and our 8 lost fighters.",
+      "The same 🔍 Gear button on each family in the scan, counting everyone in both families."
+    ],
     "2.41.0": [
       "Members can now get their own Family panel: missions, gang war, timers, today's gains, their own activity points and their damage. It has none of the leader parts and posts nothing. Install link and steps: https://github.com/albidzn/syndicate-tools#the-family-panel-for-members",
       "Nothing changes in this panel."
@@ -3232,7 +3236,7 @@ function reporter() {
     + "#ID button.name{border:0;padding:0;background:none;font:inherit;text-transform:none;letter-spacing:0;color:var(--fg);cursor:copy;text-align:left}#ID button.name:hover{color:var(--accent)}#ID td a{text-decoration:none}#ID a.who{color:inherit}#ID a.who:hover{color:var(--accent);text-decoration:underline}"
     + "#ID button.inv{margin:0;padding:2px 8px;font-size:10.5px}#ID .invd{font-size:11px;color:var(--up);white-space:nowrap;cursor:help}#ID tr.done td:nth-child(2){opacity:.6}"
     + "#ID .free{display:inline-block;font-size:11px;color:var(--up);white-space:nowrap}#ID tr.off .free{opacity:1}#ID .free.now{color:#93d36d}#ID tr.off td:nth-child(2){opacity:1}#ID tr.off td:nth-child(2) > :not(.free){opacity:.45}"
-    + "#ID .top{display:flex;align-items:center;gap:6px;cursor:move;user-select:none}#ID .grow{flex:1}#ID .mtitle{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+    + "#ID .top{display:flex;align-items:center;gap:6px;cursor:move;user-select:none}#ID .grow{flex:1}#ID .gearbox{margin:8px 0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px}#ID .gearbox .gw{margin-top:4px}#ID .gear{font-size:11.5px;margin-top:3px;line-height:1.5}#ID .bad{color:#ff8a8a}#ID .mtitle{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     + "#ID .t{font:600 11px/1.3 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}"
     + "#ID .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 8px}#ID .stats.five{grid-template-columns:repeat(5,1fr);gap:5px}#ID .stats.five .stat{padding:6px 6px}#ID .stats.five .stat b{font-size:20px;white-space:nowrap}"
     + "#ID .stat b.wk i{display:inline-flex;vertical-align:1px;margin-right:2px;opacity:.85}#ID .stat b.wk i svg{width:12px;height:12px}#ID .stat[data-tip]{cursor:help}"
@@ -4976,6 +4980,146 @@ function reporter() {
   }
   // War planner view: our strength, then every family within ±10 ranks, best targets first; families under attack at the bottom.
   // While an attack is planned: queue this family as the next one. Shows when that would be if it's later than the end of our battle.
+  // ===== War with gear =====
+  // Plays a war out with every fighter's real stats and gear, the way the game fights it (checked against our first war's
+  // replay on 28 Nov 2026: it predicted the win and our 8 lost fighters): each side goes weakest first (by XP), two fighters
+  // duel at a time and the winner keeps the health they have left, both sides throw their items, and every hired fitness
+  // coach adds 2% starting health. For a scheduled war the fighters are the ones registered on each side (read fresh from
+  // both families); for a family we might attack, everyone in both families. Fighters come one at a time from the game's
+  // duel opponent request, like the duel scan; one it won't give (our own members) comes from our last war's replay.
+  // The opponent request leaves out hired gang, so the other side's coaches and gang damage only count from a replay.
+  // s.gear = {"war-ID" or "fam-ID": {at, pct, lost: [low, middle, high], ours, theirs, danger: {name, wins}, missing: [names], guess, foe}}.
+  var GEAR_SIMS = 300, GEAR_STEP = 25, GEAR_KEEP = 10 * 60000, GEAR_COACH = 0.02, gearFighters = {}, gearSpareP = null, gearRun = null, gearErr = {};
+  function warHealth(f, at) {
+    var t = +at, n = (Array.isArray(f.gang) ? f.gang : []).filter(function (g) { return g && g.id === "coach" && Date.parse(g.endsAt) > t; }).length;
+    return 1 + n * GEAR_COACH;
+  }
+  // The fighters of our last finished war, by id: they have their gang, and they stand in for members the game won't send.
+  function gearSpare() {
+    if (gearSpareP) { return gearSpareP; }
+    var done = last ? warsOf(last.fam).filter(function (w) { return w.status === "finished"; }).sort(function (a, b) { return startOf(b) - startOf(a); })[0] : null;
+    gearSpareP = (done ? warDetail(done.id) : Promise.resolve(null)).then(function (d) {
+      var o = {}, rp = d && d.replay;
+      if (rp) { (rp.attackers || []).concat(rp.defenders || []).forEach(function (f) { if (f && f.id != null) { o[String(f.id)] = f; } }); }
+      return o;
+    }, function () { gearSpareP = null; return {}; });
+    return gearSpareP;
+  }
+  function gearFighter(kit, id, spare) {
+    id = String(id);
+    var c = gearFighters[id], me = duelMe(), old = spare[id];
+    if (c && Date.now() - c.at < GEAR_KEEP) { return Promise.resolve(c.f); }
+    if (me && String(me.id) === id) { gearFighters[id] = { f: me, at: Date.now() }; return Promise.resolve(me); }
+    return client.fetchQuery(kit.opponent({ data: { id: +id } })).then(function (f) { return f && Array.isArray(f.combat) ? f : null; }, function () { return null; }).then(function (f) {
+      if (f && !Array.isArray(f.gang) && old && Array.isArray(old.gang)) { f = Object.assign({}, f, { gang: old.gang }); }
+      f = f || old || null;
+      if (f) { gearFighters[id] = { f: f, at: Date.now() }; }
+      return f;
+    });
+  }
+  // A family's page, read fresh (who registered can change until the battle).
+  function freshFamily(id) {
+    return familyOptions().then(function (fo) {
+      if (!fo || !client) { throw new Error("open the Family tab once, then try again"); }
+      return client.fetchQuery(Object.assign({}, fo({ view: "home", familyId: id, search: "", page: 0 }), { staleTime: 30000 }));
+    }).then(function (d) { return d && (d.family || d); });
+  }
+  // Who fights on each side: {attack, ours: [ids], theirs: [ids], names: {id: name}, foe, at, guess (their sign-ups unknown)}.
+  function gearSides(kind, id) {
+    var fam = last.fam, names = {};
+    members(fam).forEach(function (m) { names[m.id] = m.name; });
+    var w = kind === "war" ? warsOf(fam).filter(function (x) { return String(x.id) === String(id); })[0] : null;
+    if (kind === "war" && !w) { return Promise.reject(new Error("that war isn't in the family's list any more")); }
+    var attack = !w || w.attackerId === fam.id, foeId = w ? (attack ? w.defenderId : w.attackerId) : id;
+    return freshFamily(foeId).then(function (foe) {
+      if (!foe || !Array.isArray(foe.members)) { throw new Error("their family page couldn't be loaded"); }
+      var all = foe.members.map(function (m) { names[String(m.userId)] = m.name; return String(m.userId); });
+      var sw = w && (foe.scheduledWars || []).filter(function (x) { return String(x.id) === String(w.id); })[0];
+      return {
+        attack: attack, foe: foe.name || (w ? nameOf(attack ? w.defender : w.attacker) : "?"), names: names, guess: !sw,
+        ours: w ? (w.registeredUsers || []).map(String) : members(fam).map(function (m) { return m.id; }),
+        theirs: sw && Array.isArray(sw.registeredUsers) ? sw.registeredUsers.map(String) : all,
+        at: w ? Math.max(Date.now(), startOf(w)) : Date.now() + WAR_PREP_HOURS * HOUR
+      };
+    });
+  }
+  // Plays the war out n times from game number `from`, adding to acc: {n, wins, lost: [our fighters lost per war], foeWins: {id: rounds won}}.
+  function gearPlay(kit, ours, theirs, attack, at, from, n, acc) {
+    var byXp = function (a) { return a.map(function (f) { return fighterData(f); }).sort(function (x, y) { return (+x.xp || 0) - (+y.xp || 0); }); };
+    var us = byXp(ours), them = byXp(theirs), hp = {}, mine = {}, when = new Date(at);
+    us.concat(them).forEach(function (f) { var h = warHealth(f, at); if (h !== 1) { hp[String(f.id)] = h; } });
+    us.forEach(function (f) { mine[String(f.id)] = true; });
+    acc = acc || { n: 0, wins: 0, lost: [], foeWins: {} };
+    for (var i = from; i < from + n; i++) {
+      var ev, lost = 0, won = false;
+      try { ev = kit.fight({ aggressors: attack ? us : them, targets: attack ? them : us, rnd: new kit.Rnd(i * 7919 + 17), useConsumables: true, at: when, initialHealth: hp, maxTurnsPerRound: 1000 }); }
+      catch (e) { acc.n++; acc.lost.push(us.length); continue; } // past the game's turn limit: counted as lost
+      ev.forEach(function (e) {
+        if (e.type === "character_died" && mine[String(e.id)]) { lost++; }
+        else if (e.type === "round_result" && !mine[String(e.winner)]) { acc.foeWins[e.winner] = (acc.foeWins[e.winner] || 0) + 1; }
+        else if (e.type === "fight_result") { won = (e.winners || []).some(function (x) { return mine[String(x)]; }); }
+      });
+      acc.n++; acc.lost.push(lost); if (won) { acc.wins++; }
+    }
+    return acc;
+  }
+  function gearSummary(acc, names) {
+    var l = acc.lost.slice().sort(function (a, b) { return a - b; }), q = function (p) { return l[Math.min(l.length - 1, Math.floor(l.length * p))]; };
+    var top = Object.keys(acc.foeWins).sort(function (a, b) { return acc.foeWins[b] - acc.foeWins[a]; })[0];
+    return { pct: Math.round(acc.wins / acc.n * 100), lost: [q(0.1), q(0.5), q(0.9)], danger: top ? { name: names[String(top)] || "#" + top, wins: Math.round(acc.foeWins[top] / acc.n * 10) / 10 } : null };
+  }
+  function runGear(kind, id) {
+    var key = kind + "-" + id;
+    if (gearRun || !last || !client) { return; }
+    gearRun = { key: key, step: "Loading the game's fight code…" }; delete gearErr[key]; redraw();
+    var kit, sides;
+    duelTools().then(function (k) { kit = k; gearRun.step = "Reading who fights…"; redraw(); return gearSides(kind, id); }).then(function (x) {
+      sides = x;
+      return gearSpare();
+    }).then(function (spare) {
+      var ids = sides.ours.concat(sides.theirs), got = {}, i = 0;
+      function next() {
+        if (i >= ids.length) { return Promise.resolve(got); }
+        var one = ids[i++], cached = gearFighters[one] && Date.now() - gearFighters[one].at < GEAR_KEEP;
+        gearRun.step = "Loading fighter " + i + " of " + ids.length + ": " + (sides.names[one] || "#" + one); redraw();
+        return (i > 1 && !cached ? wait(SCAN_GAP) : Promise.resolve()).then(function () { return gearFighter(kit, one, spare); })
+          .then(function (f) { if (f) { got[one] = f; } }).then(next);
+      }
+      return next();
+    }).then(function (got) {
+      var pick = function (a) { return a.filter(function (x) { return got[x]; }).map(function (x) { return got[x]; }); };
+      var ours = pick(sides.ours), theirs = pick(sides.theirs), missing = sides.ours.concat(sides.theirs).filter(function (x) { return !got[x]; }).map(function (x) { return sides.names[x] || "#" + x; });
+      if (!ours.length || !theirs.length) { throw new Error(!sides.ours.length ? "nobody of ours is registered yet" : !sides.theirs.length ? "nobody of theirs is registered" : "the fighters couldn't be loaded"); }
+      return new Promise(function (done) {
+        var acc = null, from = 0;
+        (function step() {
+          acc = gearPlay(kit, ours, theirs, sides.attack, sides.at, from, GEAR_STEP, acc); from += GEAR_STEP;
+          gearRun.step = "Playing the war out… " + Math.round(Math.min(1, from / GEAR_SIMS) * 100) + "%"; redraw();
+          if (from < GEAR_SIMS) { setTimeout(step, 0); } else { done(acc); }
+        })();
+      }).then(function (acc) {
+        var s = load(), r = gearSummary(acc, sides.names), now = Date.now();
+        s.gear = s.gear || {};
+        Object.keys(s.gear).forEach(function (k) { if (now - s.gear[k].at > 3 * DAY) { delete s.gear[k]; } });
+        s.gear[key] = { at: now, pct: r.pct, lost: r.lost, danger: r.danger, ours: ours.length, theirs: theirs.length, missing: missing, guess: sides.guess, foe: sides.foe };
+        save(s);
+      });
+    }).catch(function (e) { gearErr[key] = String(e && e.message || e); }).then(function () { gearRun = null; redraw(); });
+  }
+  // A war's result with gear, or the button to work it out.
+  function gearHtml(s, kind, id, label) {
+    var key = kind + "-" + id, g = s.gear && s.gear[key], run = gearRun && gearRun.key === key;
+    var btn = "<button type='button' class='inv' data-gear='" + esc(key) + "'" + (gearRun ? " disabled" : "") + " title='Loads every fighter with their gear and plays the war out " + GEAR_SIMS + " times, the way the game fights it'>" + (g ? "🔄 Again" : "🔍 " + label) + "</button>";
+    if (run) { return " <span class='idle'>" + esc(gearRun.step) + "</span>"; }
+    if (gearErr[key]) { return " " + btn + " <span class='bad'>Couldn't check: " + esc(gearErr[key]) + "</span>"; }
+    if (!g) { return " " + btn; }
+    var r = rating(1, g.pct), age = Math.round((Date.now() - g.at) / 60000);
+    return "<div class='gear'>" + r[0] + " <b>" + g.pct + "%</b> with gear · " + g.ours + " vs " + g.theirs + (g.guess ? " (all of theirs)" : "")
+      + " · we'd lose about <b>" + g.lost[1] + "</b>" + (g.lost[0] !== g.lost[2] ? " (" + g.lost[0] + "–" + g.lost[2] + ")" : "")
+      + (g.danger ? " · their danger: <b>" + esc(g.danger.name) + "</b> (~" + g.danger.wins + " duels won)" : "")
+      + " · <span class='idle'>" + (age < 1 ? "just now" : age < 60 ? age + "m ago" : clock(g.at)) + "</span>"
+      + (g.missing && g.missing.length ? " · <span class='idle' title='" + esc(g.missing.join(", ")) + "'>" + g.missing.length + " couldn't be loaded</span>" : "") + " " + btn + "</div>";
+  }
   function plannerHtml(s) {
     var sc = s.scan, us = summary(last.fam), h = "";
     h += "<div class='stats' style='grid-template-columns:repeat(3,1fr)'>"
@@ -4984,6 +5128,14 @@ function reporter() {
       + "<div class='stat'><b>" + (sc ? "#" + sc.own : "–") + "</b><span>our rank" + (sc ? " (can attack " + Math.max(1, sc.own - WINDOW) + "–" + (sc.own + WINDOW) + ")" : "") + "</span></div></div>";
     var ours = warsOf(last.fam).filter(function (w) { return w.status === "preparing" && w.attackerId === last.fam.id; });
     if (ours.length) { h += "<div class='st wait'>We already have an attack planned on " + esc(nameOf(ours[0].defender)) + (startOf(ours[0]) > Date.now() ? ": battle " + inTime(startOf(ours[0])) : "") + ". The game allows one attack at a time.</div>"; }
+    var planned = warsOf(last.fam).filter(function (w) { return w.status === "preparing"; }).sort(function (a, b) { return startOf(a) - startOf(b); });
+    if (planned.length) {
+      h += "<div class='gearbox'><b>Our wars</b>" + planned.map(function (w) {
+        var attack = w.attackerId === last.fam.id;
+        return "<div class='gw'>" + (attack ? "⚔️ Attack on " : "🛡️ Defence against ") + "<b>" + esc(nameOf(attack ? w.defender : w.attacker)) + "</b> · battle " + inTime(startOf(w))
+          + " · " + (w.registeredUsers || []).length + " of ours registered" + gearHtml(s, "war", w.id, "Check with gear") + "</div>";
+      }).join("") + "</div>";
+    }
     var mayDeclare = canDeclare(last.fam.private);
     if (scanning && scanning.running) { h += "<div class='st wait'>" + esc(scanning.step) + "</div>"; }
     else if (scanning && scanning.error) { h += "<div class='st bad'>Scan failed: " + esc(scanning.error) + ".</div>"; }
@@ -5011,14 +5163,15 @@ function reporter() {
             + (t.freeAt ? " <span class='free'>⏳ free " + inTime(t.freeAt) + "</span>" : "")
             : t.attacked ? " <span class='free now'>✅ free since " + clock(t.freeAt) + "</span>"
             : t.attacking ? " <span class='idle'>attacking" + (on && on !== "?" ? " " + esc(on) : "") + "</span>" : "")
-          + (!mayDeclare || ours.length || t.busy ? "" : " <button type='button' class='inv' data-attacknow='" + esc(t.id) + "'" + (attackBusy ? " disabled" : "") + ">⚔️ Attack now</button>") + "</td>"
+          + (!mayDeclare || ours.length || t.busy ? "" : " <button type='button' class='inv' data-attacknow='" + esc(t.id) + "'" + (attackBusy ? " disabled" : "") + ">⚔️ Attack now</button>")
+          + gearHtml(s, "fam", t.id, "Gear") + "</td>"
           + "<td>" + (t.level || "?") + "</td><td>" + (t.members || "?") + "</td><td>" + (t.sum ? t.sum.avg : "?") + "</td><td>" + (t.sum ? t.sum.top5 : "?") + "</td>"
           + "<td>" + (t.honor || 0).toLocaleString("en-US") + "</td><td title='Their strength " + (t.sum ? t.sum.strength.toLocaleString("en-US") : "?") + (t.ratio ? ", we are " + t.ratio.toFixed(2) + "× as strong" : "") + "'>" + r[0] + " "
           + (c != null ? (learned(s) ? "" : "~") + c + "%" : "?") + "</td></tr>";
       });
       h += "</tbody></table><div class='st'>"
         + "🟢 65%+ · 🟡 40–65% · 🔴 under 40%. "
-        + "Strength counts every member by level, since who registers isn't known. "
+        + "Strength counts every member by level, since who registers isn't known. 🔍 Gear plays the war out with everyone's real gear instead, weakest fighters first like the game. "
         + (learned(s) ? "Percentages are learned from " + lessonsNote(s) + "." : "~ = rough guess from levels (1.3× stronger ≈ 63%, 2× ≈ 80%) until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far), then learned from our results.") + "</div>";
     } else if (!scanning) {
       h += "<div class='st'>Scan the families ranked up to " + WINDOW + " places above and below us to see who we can attack and how strong they are. It loads about 20 family pages, one after another (takes ~20 seconds).</div>";
@@ -5228,6 +5381,7 @@ function reporter() {
     if (t.hasAttribute("data-weakall")) { weakAll = !weakAll; redraw(); return; }
     if (t.hasAttribute("data-postranks")) { postRanks().then(function () { if (!fails.ranks) { alert("Posted to the leadership chat."); } }); return; }
     if (t.hasAttribute("data-attacknow")) { attackNow(t.getAttribute("data-attacknow")); return; }
+    if (t.hasAttribute("data-gear")) { var gk = t.getAttribute("data-gear").split("-"); runGear(gk[0], gk.slice(1).join("-")); return; }
     if (t.hasAttribute("data-pshow") || t.hasAttribute("data-psort")) {
       var pv = planView(s);
       if (t.hasAttribute("data-pshow")) { pv.show = t.getAttribute("data-pshow"); } else { pv.sort = t.getAttribute("data-psort"); }
@@ -6441,7 +6595,7 @@ function reporter() {
     var key = MEMBER ? JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + diag + showVol + personalTab + missionState()
       + (personalTab === "missions" ? missionKey() : "") + (personalTab === "today" ? todayRaw() : "") + JSON.stringify(gangState) + JSON.stringify(missions) + mqMode() + city() + Math.floor(Date.now() / 60000)
       : JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + sending + error + note + diag
-      + warBusy + warError + boardBusy + boardError + lvError + apError + JSON.stringify(fails) + JSON.stringify(last && famProgress(last.fam)) + showSetup + showLinks + showPlanner + showRecruits + showRanks + showVol + showExtras + memberFilter + trendId + area + personalTab + missionState() + (area === "personal" && personalTab === "missions" ? missionKey() : "") + (area === "personal" && personalTab === "today" ? todayRaw() : "") + duelRange + duelFilter + duelSort + JSON.stringify(duelState) + JSON.stringify(gangState) + JSON.stringify(learnState) + JSON.stringify(adviceState) + JSON.stringify(missions) + mqMode() + copied + JSON.stringify(scanning) + JSON.stringify(recruiting) + city() + Math.floor(Date.now() / 60000);
+      + warBusy + warError + boardBusy + boardError + lvError + apError + JSON.stringify(fails) + JSON.stringify(last && famProgress(last.fam)) + showSetup + showLinks + showPlanner + showRecruits + showRanks + showVol + showExtras + memberFilter + trendId + area + personalTab + missionState() + (area === "personal" && personalTab === "missions" ? missionKey() : "") + (area === "personal" && personalTab === "today" ? todayRaw() : "") + duelRange + duelFilter + duelSort + JSON.stringify(duelState) + JSON.stringify(gangState) + JSON.stringify(learnState) + JSON.stringify(adviceState) + JSON.stringify(missions) + mqMode() + copied + JSON.stringify(scanning) + JSON.stringify(recruiting) + JSON.stringify(gearRun) + JSON.stringify(gearErr) + city() + Math.floor(Date.now() / 60000);
     if (box && document.body.contains(box) && key === lastKey) { return; }
     lastKey = key;
     draw();
