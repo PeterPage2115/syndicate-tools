@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.42.1
+// @version      2.43.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.42.1";
+  var VERSION = "2.43.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.43.0": [
+      "War alerts in Discord now carry the gear check. A new war: win chance with everyone's real gear if everyone who may fight registers on both sides. The reminder 15 minutes before: with the fighters actually registered on both sides, how many of ours we'd lose and their most dangerous fighter. The level estimate stays beside it.",
+      "The new war alert goes out about a minute later than before, while the fighters load. If the check can't be done, the alert goes out without it."
+    ],
     "2.42.1": [
       "War planner: the 🔍 Gear button on a family in the scan works now. It said \"expected number, received string\"."
     ],
@@ -1800,8 +1804,9 @@ function reporter() {
   }
   // role: the Discord role ID to ping (e.g. @family) on new wars and reminders; results don't ping.
   // est: the strength estimate line for this war, if one could be made.
-  function warPost(fam, w, kind, role, est) {
-    var x = warSide(fam, w), side = x.attack ? "attack" : "defense", at = "<t:" + x.t + ":R>";
+  // gear: the gear check for this alert, {g: record} or {why: reason} (see gearForAlert), or nothing.
+  function warPost(fam, w, kind, role, est, gear) {
+    var x = warSide(fam, w), side = x.attack ? "attack" : "defense", at = "<t:" + x.t + ":R>", g = gear && gear.g;
     var mention = role && kind !== "result" ? "<@&" + role + "> " : "";
     var msg = { username: "Syndicate Wars", allowed_mentions: { parse: [], roles: mention ? [role] : [] } };
     if (kind === "new") {
@@ -1810,12 +1815,16 @@ function reporter() {
       msg.embeds = [{
         title: x.attack ? "⚔️ Attack on " + x.foe : "🛡️ Defense against " + x.foe,
         description: "**Battle:** <t:" + x.t + ":F> (" + at + ")\nOpen the **Family** tab in the game and press **Register for " + side + "** before the battle starts."
-          + (est ? "\n\n📊 " + est + "\n-# Estimate from member levels. Who registers decides the real fight, so every fighter counts!" : ""),
+          + (g ? "\n\n⚔️ " + gearWords(g) : "") + (est ? (g ? "\n" : "\n\n") + "📊 Levels only: " + est : "")
+          + (g ? "\n-# The gear check plays the war out " + GEAR_SIMS + " times with everyone's real stats and gear, weakest fighters first like the game. Who registers decides the real fight, so every fighter counts!"
+            : est ? "\n-# Estimate from member levels. Who registers decides the real fight, so every fighter counts!" : ""),
         color: x.attack ? 0xffbf30 : 0x4db2ff
       }];
     } else if (kind === "remind") {
       msg.content = mention + "⏰ Battle " + (x.attack ? "against **" + x.foe + "**" : "with **" + x.foe + "** (they attack us)") + " starts " + at
-        + "! Last chance to **Register for " + side + "** on the Family tab." + (est ? "\n📊 " + est : "");
+        + "! Last chance to **Register for " + side + "** on the Family tab."
+        + (g ? "\n⚔️ " + gearWords(g) : gear && /^nobody/.test(gear.why || "") ? "\n📊 " + gear.why.charAt(0).toUpperCase() + gear.why.slice(1) + "." : "")
+        + (est && !g ? "\n📊 " + est : "");
     } else {
       var won = w.winnerId === fam.id, cancelled = w.status === "cancelled";
       msg.content = cancelled ? "✖️ The war with **" + x.foe + "** was cancelled."
@@ -1858,11 +1867,16 @@ function reporter() {
       if (kind === "result" && w.status === "finished" && d.est) { logWar(d.est, w.winnerId === fam.id, w.attackerId === fam.id, w.id); }
       if (kind === "result" && w.status === "finished") { var rs = load(); countWar(rs, fam, w); save(rs); s = load(); d = s.wars[w.id]; }
       warBusy = true;
-      // New wars first get a strength estimate against the other family (and keep it for learning from the result).
-      (kind === "new" ? learnWar(w) : Promise.resolve(d.est || null)).then((function (w, kind, id, f) {
+      // New wars first get a strength estimate against the other family (and keep it for learning from the result). New wars and
+      // reminders also get the gear check: everyone who may fight for a new war, the registered fighters for the reminder.
+      (kind === "new" ? learnWar(w) : Promise.resolve(d.est || null)).then((function (w, kind) {
         return function (est) {
-          var s2 = load();
-          return post(s2.warHook, warPost(fam, w, kind, s2.warRole, est && estimateText(s2, est.us, est.them))).then(function () { warError = ""; }, function (e) {
+          return kind === "result" ? { est: est } : gearForAlert(w, kind === "new").then(function (gear) { return { est: est, gear: gear }; });
+        };
+      })(w, kind)).then((function (w, kind, id, f) {
+        return function (x) {
+          var s2 = load(), est = x.est;
+          return post(s2.warHook, warPost(fam, w, kind, s2.warRole, est && estimateText(s2, est.us, est.them), x.gear)).then(function () { warError = ""; }, function (e) {
             var now2 = load(); if (now2.wars && now2.wars[id]) { delete now2.wars[id][f]; save(now2); }
             warError = String(e && e.message || e); warRetryAt = Date.now() + RETRY;
           });
@@ -5028,9 +5042,11 @@ function reporter() {
       return client.fetchQuery(Object.assign({}, fo({ view: "home", familyId: id, search: "", page: 0 }), { staleTime: 30000 }));
     }).then(function (d) { return d && (d.family || d); });
   }
-  // Who fights on each side: {attack, ours: [ids], theirs: [ids], names: {id: name}, foe, at, guess (their sign-ups unknown)}.
-  function gearSides(kind, id) {
-    var fam = last.fam, names = {};
+  // Who fights on each side: {attack, ours: [ids], theirs: [ids], names: {id: name}, foe, at, guess (everyone counted, not sign-ups)}.
+  // everyone: for a war just declared, before people register: all of ours who may fight in it (12 hours in the family when it
+  // was declared) and all of theirs.
+  function gearSides(kind, id, everyone) {
+    var fam = last.fam, names = {}, s = load();
     members(fam).forEach(function (m) { names[m.id] = m.name; });
     var w = kind === "war" ? warsOf(fam).filter(function (x) { return String(x.id) === String(id); })[0] : null;
     if (kind === "war" && !w) { return Promise.reject(new Error("that war isn't in the family's list any more")); }
@@ -5038,10 +5054,11 @@ function reporter() {
     return freshFamily(foeId).then(function (foe) {
       if (!foe || !Array.isArray(foe.members)) { throw new Error("their family page couldn't be loaded"); }
       var all = foe.members.map(function (m) { names[String(m.userId)] = m.name; return String(m.userId); });
-      var sw = w && (foe.scheduledWars || []).filter(function (x) { return String(x.id) === String(w.id); })[0];
+      var sw = w && !everyone && (foe.scheduledWars || []).filter(function (x) { return String(x.id) === String(w.id); })[0];
       return {
         attack: attack, foe: foe.name || (w ? nameOf(attack ? w.defender : w.attacker) : "?"), names: names, guess: !sw,
-        ours: w ? (w.registeredUsers || []).map(String) : members(fam).map(function (m) { return m.id; }),
+        ours: w && !everyone ? (w.registeredUsers || []).map(String)
+          : members(fam).filter(function (m) { return !w || couldFight(s, m, declaredAt(w)); }).map(function (m) { return m.id; }),
         theirs: sw && Array.isArray(sw.registeredUsers) ? sw.registeredUsers.map(String) : all,
         at: w ? Math.max(Date.now(), startOf(w)) : Date.now() + WAR_PREP_HOURS * HOUR
       };
@@ -5072,12 +5089,19 @@ function reporter() {
     var top = Object.keys(acc.foeWins).sort(function (a, b) { return acc.foeWins[b] - acc.foeWins[a]; })[0];
     return { pct: Math.round(acc.wins / acc.n * 100), lost: [q(0.1), q(0.5), q(0.9)], danger: top ? { name: names[String(top)] || "#" + top, wins: Math.round(acc.foeWins[top] / acc.n * 10) / 10 } : null };
   }
-  function runGear(kind, id) {
-    var key = kind + "-" + id;
-    if (gearRun || !last || !client) { return; }
-    gearRun = { key: key, step: "Loading the game's fight code…" }; delete gearErr[key]; redraw();
-    var kit, sides;
-    duelTools().then(function (k) { kit = k; gearRun.step = "Reading who fights…"; redraw(); return gearSides(kind, id); }).then(function (x) {
+  // Works a war out with gear and saves it as s.gear[key]; resolves with that record, or rejects with why it couldn't.
+  // Checks run one after another (gearQueue), whether from a button or a war alert. step(text) tells how far it is.
+  var gearQueue = Promise.resolve();
+  function gearCheck(kind, id, everyone, step) {
+    var run = gearQueue.then(function () { return gearWork(kind, id, everyone, step || function () {}); });
+    gearQueue = run.catch(function () {});
+    return run;
+  }
+  function gearWork(kind, id, everyone, step) {
+    var key = kind + "-" + id + (everyone ? "-all" : ""), kit, sides;
+    if (!last || !client) { return Promise.reject(new Error("the game's data isn't loaded")); }
+    step("Loading the game's fight code…");
+    return duelTools().then(function (k) { kit = k; step("Reading who fights…"); return gearSides(kind, id, everyone); }).then(function (x) {
       sides = x;
       return gearSpare();
     }).then(function (spare) {
@@ -5085,7 +5109,7 @@ function reporter() {
       function next() {
         if (i >= ids.length) { return Promise.resolve(got); }
         var one = ids[i++], cached = gearFighters[one] && Date.now() - gearFighters[one].at < GEAR_KEEP;
-        gearRun.step = "Loading fighter " + i + " of " + ids.length + ": " + (sides.names[one] || "#" + one); redraw();
+        step("Loading fighter " + i + " of " + ids.length + ": " + (sides.names[one] || "#" + one));
         return (i > 1 && !cached ? wait(SCAN_GAP) : Promise.resolve()).then(function () { return gearFighter(kit, one, spare); })
           .then(function (f) { if (f) { got[one] = f; } }).then(next);
       }
@@ -5093,13 +5117,13 @@ function reporter() {
     }).then(function (got) {
       var pick = function (a) { return a.filter(function (x) { return got[x]; }).map(function (x) { return got[x]; }); };
       var ours = pick(sides.ours), theirs = pick(sides.theirs), missing = sides.ours.concat(sides.theirs).filter(function (x) { return !got[x]; }).map(function (x) { return sides.names[x] || "#" + x; });
-      if (!ours.length || !theirs.length) { throw new Error(!sides.ours.length ? "nobody of ours is registered yet" : !sides.theirs.length ? "nobody of theirs is registered" : "the fighters couldn't be loaded"); }
+      if (!ours.length || !theirs.length) { throw new Error(!sides.ours.length ? "nobody of ours is registered yet" : !sides.theirs.length ? "nobody of theirs is registered yet" : "the fighters couldn't be loaded"); }
       return new Promise(function (done) {
         var acc = null, from = 0;
-        (function step() {
+        (function more() {
           acc = gearPlay(kit, ours, theirs, sides.attack, sides.at, from, GEAR_STEP, acc); from += GEAR_STEP;
-          gearRun.step = "Playing the war out… " + Math.round(Math.min(1, from / GEAR_SIMS) * 100) + "%"; redraw();
-          if (from < GEAR_SIMS) { setTimeout(step, 0); } else { done(acc); }
+          step("Playing the war out… " + Math.round(Math.min(1, from / GEAR_SIMS) * 100) + "%");
+          if (from < GEAR_SIMS) { setTimeout(more, 0); } else { done(acc); }
         })();
       }).then(function (acc) {
         var s = load(), r = gearSummary(acc, sides.names), now = Date.now();
@@ -5107,12 +5131,34 @@ function reporter() {
         Object.keys(s.gear).forEach(function (k) { if (now - s.gear[k].at > 3 * DAY) { delete s.gear[k]; } });
         s.gear[key] = { at: now, pct: r.pct, lost: r.lost, danger: r.danger, ours: ours.length, theirs: theirs.length, missing: missing, guess: sides.guess, foe: sides.foe };
         save(s);
+        return s.gear[key];
       });
-    }).catch(function (e) { gearErr[key] = String(e && e.message || e); }).then(function () { gearRun = null; redraw(); });
+    });
+  }
+  function runGear(kind, id) {
+    var key = kind + "-" + id;
+    if (gearRun) { return; }
+    gearRun = { key: key, step: "Waiting…" }; delete gearErr[key]; redraw();
+    gearCheck(kind, id, false, function (t) { gearRun.step = t; redraw(); })
+      .catch(function (e) { gearErr[key] = String(e && e.message || e); }).then(function () { gearRun = null; redraw(); });
+  }
+  // The gear check as a line for a war alert in Discord.
+  function gearWords(g) {
+    return rating(1, g.pct)[0] + " **" + g.pct + "% win chance with gear** · " + g.ours + " vs " + g.theirs + (g.guess ? " (if everyone registers)" : " registered")
+      + " · we'd lose about " + g.lost[1] + (g.danger ? " · their danger: **" + md(g.danger.name) + "**" : "")
+      + (g.missing && g.missing.length ? " · " + g.missing.length + " left out (no data)" : "");
+  }
+  // For a war alert: the gear check with a time limit. Resolves with {g} or {why}, never fails, so the alert always goes out.
+  var GEAR_ALERT_WAIT = 4 * 60000;
+  function gearForAlert(w, everyone) {
+    return new Promise(function (done) {
+      var t = setTimeout(function () { done({ why: "took too long" }); }, GEAR_ALERT_WAIT);
+      gearCheck("war", w.id, everyone).then(function (g) { clearTimeout(t); done({ g: g }); }, function (e) { clearTimeout(t); done({ why: String(e && e.message || e) }); });
+    });
   }
   // A war's result with gear, or the button to work it out.
   function gearHtml(s, kind, id, label) {
-    var key = kind + "-" + id, g = s.gear && s.gear[key], run = gearRun && gearRun.key === key;
+    var key = kind + "-" + id, g = s.gear && (s.gear[key] || s.gear[key + "-all"]), run = gearRun && gearRun.key === key; // -all: the new-war alert's check
     var btn = "<button type='button' class='inv' data-gear='" + esc(key) + "'" + (gearRun ? " disabled" : "") + " title='Loads every fighter with their gear and plays the war out " + GEAR_SIMS + " times, the way the game fights it'>" + (g ? "🔄 Again" : "🔍 " + label) + "</button>";
     if (run) { return " <span class='idle'>" + esc(gearRun.step) + "</span>"; }
     if (gearErr[key]) { return " " + btn + " <span class='bad'>Couldn't check: " + esc(gearErr[key]) + "</span>"; }
