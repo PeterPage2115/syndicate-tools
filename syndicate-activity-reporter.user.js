@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.42.0
+// @version      2.42.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.42.0";
+  var VERSION = "2.42.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.42.1": [
+      "War planner: the 🔍 Gear button on a family in the scan works now. It said \"expected number, received string\"."
+    ],
     "2.42.0": [
       "War planner: 🔍 Check with gear. For a scheduled war it loads everyone registered on both sides with their real stats and gear, and plays the war out 300 times the way the game fights it: weakest fighters first, the winner keeps their health, both sides throw items, coaches add starting health. It shows the win %, how many of ours we'd lose and their most dangerous fighter. Checked against our first war: it predicted the win and our 8 lost fighters.",
       "The same 🔍 Gear button on each family in the scan, counting everyone in both families."
@@ -5019,6 +5022,7 @@ function reporter() {
   }
   // A family's page, read fresh (who registered can change until the battle).
   function freshFamily(id) {
+    if (/^\d+$/.test(String(id))) { id = +id; } // the game only takes a number (a button gives text)
     return familyOptions().then(function (fo) {
       if (!fo || !client) { throw new Error("open the Family tab once, then try again"); }
       return client.fetchQuery(Object.assign({}, fo({ view: "home", familyId: id, search: "", page: 0 }), { staleTime: 30000 }));
