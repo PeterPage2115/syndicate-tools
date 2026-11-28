@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.4
+// @version      2.40.5
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.4";
+  var VERSION = "2.40.5";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.5": [
+      "More clean-up after the reset gave every player new numbers. The victory and defeat screen shows again after new wars. Recruit scans no longer mistake new players for ones seen on the old server, so new players get their recruit alert, and players you messaged or invited on the old server can be messaged again. Discord links and away days of people no longer in the family are put aside (still in the backup)."
+    ],
     "2.40.4": [
       "War alerts and donation thank-yous work again. The reset gave wars and treasury donations new numbers that the script mixed up with ones it had already handled on the old server, so it stayed quiet. A war still coming up gets announced now, and donations of 500+ gold from the last 24 hours get their thank-you."
     ],
@@ -940,23 +943,47 @@ function reporter() {
   // handled on the old server, and it stayed quiet about them. Once (s.idsFrom = GAME_RESET): the war notes start over from
   // the family's current war list (wars already over count as done, a war still ahead gets announced), old attendance and
   // war notes move to OLD_KEY, the war log keeps what it learned under "old-" ids, and donations of the last day get thanked.
+  // Then once more (s.idsMore = GAME_RESET), for the player ids: the victory/defeat screen's war notes start over the same way;
+  // recruit history, invites, recruit and Discord messages and join times from before the reset are dropped (an old player's
+  // note could hide a new player with the same id); Discord links and away days of ids no longer in the family move to OLD_KEY.
   function newIds() {
     if (!last || !last.fam || !last.fam.private) { return; }
     var s = load();
-    if (s.idsFrom === GAME_RESET) { return; }
-    var now = Date.now(), wars = {}, old = null;
+    if (s.idsFrom === GAME_RESET && s.idsMore === GAME_RESET) { return; }
+    var now = Date.now(), wars = {}, old = null, done = {};
     try { old = JSON.parse(localStorage.getItem(OLD_KEY) || "null"); } catch (e) {}
     old = old || { until: dayKey(now) };
-    ["wars", "warFought", "attend", "voiceSaid"].forEach(function (k) { if (s[k] && old[k] === undefined) { old[k] = s[k]; } });
-    try { localStorage.setItem(OLD_KEY, JSON.stringify(old)); } catch (e) {}
+    var stash = function (k, v) { if (v && old[k] === undefined) { old[k] = v; } };
     warsOf(last.fam).forEach(function (w) {
       wars[w.id] = w.status !== "preparing" ? { announced: true, result: true, debrief: true } : startOf(w) > now ? {} : { announced: true };
+      if (w.status === "finished") { done[w.id] = 1; }
     });
-    s.wars = wars; s.warsInit = true;
-    (s.warLog || []).forEach(function (e) { if (String(e.id).indexOf("old-") !== 0) { e.id = "old-" + e.id; } });
-    ["warFought", "attend", "attendFilled", "attendHp", "voiceSaid"].forEach(function (k) { delete s[k]; });
-    if (s.donSeen != null) { s.donSeen = 0; } // a first install keeps its quiet first look
-    s.idsFrom = GAME_RESET;
+    if (s.idsFrom !== GAME_RESET) {
+      ["wars", "warFought", "attend", "voiceSaid"].forEach(function (k) { stash(k, s[k]); });
+      s.wars = wars; s.warsInit = true;
+      (s.warLog || []).forEach(function (e) { if (String(e.id).indexOf("old-") !== 0) { e.id = "old-" + e.id; } });
+      ["warFought", "attend", "attendFilled", "attendHp", "voiceSaid"].forEach(function (k) { delete s[k]; });
+      if (s.donSeen != null) { s.donSeen = 0; } // a first install keeps its quiet first look
+      s.idsFrom = GAME_RESET;
+    }
+    if (s.idsMore !== GAME_RESET) {
+      var since = Date.parse(GAME_RESET), here = {}, gone = { links: {}, away: {} };
+      members(last.fam).forEach(function (m) { here[m.id] = true; });
+      if (s.fxWars) { stash("fxWars", s.fxWars); s.fxWars = done; }
+      if (s.recruitHist) { Object.keys(s.recruitHist).forEach(function (id) { var h = s.recruitHist[id]; if (!h || !h.first || !(h.first.at >= since)) { delete s.recruitHist[id]; } }); }
+      ["invited", "messaged", "dcAsked"].forEach(function (k) {
+        var o = s[k]; if (!o) { return; }
+        Object.keys(o).forEach(function (id) { if (!o[id] || !(o[id].at >= since)) { delete o[id]; } });
+      });
+      if (s.joinSeen) { Object.keys(s.joinSeen).forEach(function (id) { if (!(s.joinSeen[id] >= since)) { delete s.joinSeen[id]; } }); }
+      ["links", "away"].forEach(function (k) {
+        var o = s[k]; if (!o) { return; }
+        Object.keys(o).forEach(function (id) { if (!here[id]) { gone[k][id] = o[id]; delete o[id]; } });
+        if (Object.keys(gone[k]).length) { stash(k, gone[k]); }
+      });
+      s.idsMore = GAME_RESET;
+    }
+    try { localStorage.setItem(OLD_KEY, JSON.stringify(old)); } catch (e) {}
     save(s);
   }
   // Days in a row at 0 points, counting back from the day before `upTo` (a day start). A day without data ends the run.
