@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.1
+// @version      2.40.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.1";
+  var VERSION = "2.40.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.2": [
+      "Timers: the bonus opponent shows when it's free again instead of always saying ready. The game had moved that time after the reset."
+    ],
     "2.40.1": [
       "With the panel at the side of the game, the game no longer scrolls a little with the mouse wheel, and no longer jumps when a dialog opens (like choosing how many TNT to equip)."
     ],
@@ -4409,9 +4412,11 @@ function reporter() {
       });
       h += "</tbody></table>";
     }
-    var cd = duelCooldown(), bossAt = timeOf(me.nextBossFightAt), cell = function (t) { return !t ? "–" : t > now ? leftText(t - now) : "<span style='color:#93d36d'>ready</span>"; };
+    var cd = duelCooldown(), cell = function (t) { return !t ? "–" : t > now ? leftText(t - now) : "<span style='color:#93d36d'>ready</span>"; };
     // Each district has one bonus opponent, so the timer only matters while one is left to fight. The map's data says, for the current city.
-    var gq = client && client.getQueryCache().find({ queryKey: ["city", "gangwar"] }), quests = gq && gq.state.data && gq.state.data.cityQuests, bossText = "";
+    // Since the reset update the free-fight time is in the map's data too (it used to be on the player).
+    var gq = client && client.getQueryCache().find({ queryKey: ["city", "gangwar"] }), gd = gq && gq.state.data, quests = gd && gd.cityQuests, bossText = "";
+    var bossAt = timeOf(gd && gd.nextBossFightAt || me.nextBossFightAt);
     if (Array.isArray(quests)) {
       var bossIn = function (st) { return quests.filter(function (q) { return q.status === st; }).map(function (q) { return q.district + 1; }); }, wonBoss = bossIn("FIGHT_WON"), openBoss = bossIn("FIGHT_AVAILABLE");
       bossText = wonBoss.length ? "reward waiting, district " + wonBoss.join(", ") : openBoss.length ? "district " + openBoss.join(", ") + " · " + cell(bossAt || 1) : "none to fight";
