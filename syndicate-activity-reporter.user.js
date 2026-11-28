@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.2
+// @version      2.40.3
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.2";
+  var VERSION = "2.40.3";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.3": [
+      "The fight rules check no longer raises a false alarm after duels. Duel replays leave out who has gang members hired, and with 3 or more they add a little damage, so some hits looked too strong. Your own gang is now counted, and the check starts fresh."
+    ],
     "2.40.2": [
       "Timers: the bonus opponent shows when it's free again instead of always saying ready. The game had moved that time after the reset."
     ],
@@ -3753,15 +3756,23 @@ function reporter() {
   // Every real fight the game shows (your duels, fights from the mail, your last gang war fight) is checked against the fight rules:
   // each landed hit has to be within what the rules allow for that attacker, defender and crit. Only hits before the first thrown item
   // that changes stats count. s.fightCheck = {v, list: [{id, at, n hits checked, bad}]} for the last FIGHT_CHECK_KEEP fights.
-  var FIGHT_RULES_V = 1, FIGHT_CHECK_KEEP = 30, fightChecked = {}, fightCheckLoading = false;
+  // Duel replays leave out the hired gang, which counts: with 3 or more star members it adds 2% damage (and with 5, crit chance,
+  // which doesn't change a hit's size). So your own side gets your gang from your player data, and for anyone else whose gang
+  // isn't shown, a hit may be up to 2% above the top of the range (GANG_DAMAGE). FIGHT_RULES_V 2 drops the counts from before that.
+  var FIGHT_RULES_V = 2, FIGHT_CHECK_KEEP = 30, GANG_DAMAGE = 1.02, fightChecked = {}, fightCheckLoading = false;
   function hitRoll(kit, att, def, crit, high) {
     var n = 0;
     return kit.damage({ attacker: att, defender: def, using: att.weapon, rnd: { prob: function () { n++; return n === 1 || n === 3 && crit; }, int: function (a, b) { return high ? b : a; } } }).damage;
   }
   function fightCheck(kit, att, def, events, at) {
-    var t = at ? new Date(at).getTime() : 0, when = new Date(t > 0 ? t : Date.now()), side = {}, n = 0, bad = 0;
-    side[att.id] = kit.fighter(fighterData(att, "syn-a"), when);
-    side[def.id] = kit.fighter(fighterData(def, "syn-d"), when);
+    var t = at ? new Date(at).getTime() : 0, when = new Date(t > 0 ? t : Date.now()), side = {}, n = 0, bad = 0, me = client ? duelMe() : null, loose = {};
+    [[att, "syn-a"], [def, "syn-d"]].forEach(function (p) {
+      var x = p[0];
+      if (!Array.isArray(x.gang)) {
+        if (me && Array.isArray(me.gang) && String(me.id) === String(x.id)) { x = Object.assign({}, x, { gang: me.gang }); } else { loose[x.id] = true; }
+      }
+      side[x.id] = kit.fighter(fighterData(x, p[1]), when);
+    });
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
       if (!ev) { continue; }
@@ -3775,7 +3786,9 @@ function reporter() {
       var a = side[ev.from], d = side[ev.to];
       if (!a || !d || a === d) { continue; }
       n++;
-      if (ev.damage < hitRoll(kit, a, d, !!ev.isCrit, false) - 1 || ev.damage > hitRoll(kit, a, d, !!ev.isCrit, true) + 1) { bad++; }
+      var hi = hitRoll(kit, a, d, !!ev.isCrit, true);
+      if (loose[ev.from]) { hi = Math.floor(hi * GANG_DAMAGE); }
+      if (ev.damage < hitRoll(kit, a, d, !!ev.isCrit, false) - 1 || ev.damage > hi + 1) { bad++; }
     }
     return { n: n, bad: bad };
   }
