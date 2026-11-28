@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.0
+// @version      2.40.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.0";
+  var VERSION = "2.40.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.1": [
+      "With the panel at the side of the game, the game no longer scrolls a little with the mouse wheel, and no longer jumps when a dialog opens (like choosing how many TNT to equip)."
+    ],
     "2.40.0": [
       "The leaderboard's records start over for the new server: best day, streaks, family best day, wars, last week's #1, best honor rank and most honor now only count from the reset on 27 Nov. The old server's numbers are kept in the backup but no longer shown.",
       "The same happens by itself if the family is ever founded again."
@@ -4970,9 +4973,16 @@ function reporter() {
     if (w === dockNow) { return; }
     dockNow = w;
     if (!dockStyle) { dockStyle = document.createElement("style"); document.head.appendChild(dockStyle); }
+    // The transform also makes the game's fixed bits (like its contact line at the bottom) count as page content, so the page
+    // could scroll a little: the mouse wheel moved the whole game, and the scrollbar coming and going when a dialog locks
+    // scrolling (equipping a stack of TNT) made the game jump sideways. The page itself never scrolls while docked.
     dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0)}"
+      + "html,body{overflow:hidden!important}"
       + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}"; // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
+    if (w) { unscroll(); }
   }
+  function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }
+  window.addEventListener("scroll", unscroll, { passive: true });
   function wouldDock() { return !pos && window.innerWidth - window.innerHeight * STAGE_VH >= DOCK_MIN; }
   function place() {
     if (!box) { setDock(0); return; }
