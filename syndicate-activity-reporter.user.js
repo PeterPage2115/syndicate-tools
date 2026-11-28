@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.40.5
+// @version      2.40.6
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.40.5";
+  var VERSION = "2.40.6";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.40.6": [
+      "War win chances now say they come from our old-server wars. Once we've fought 10 wars on the new server, those take over."
+    ],
     "2.40.5": [
       "More clean-up after the reset gave every player new numbers. The victory and defeat screen shows again after new wars. Recruit scans no longer mistake new players for ones seen on the old server, so new players get their recruit alert, and players you messaged or invited on the old server can be messaged again. Discord links and away days of people no longer in the family are put aside (still in the backup)."
     ],
@@ -1923,9 +1926,18 @@ function reporter() {
   }
   // Until LEARN_MIN wars are logged, a rough guess from a standard curve (1.3× ≈ 63%, 2× ≈ 80%); after that, learned from our wars.
   var GUESS_K = 2;
-  function learned(s) { return (s.warLog || []).length >= LEARN_MIN; }
+  // The wars it learns from: ours on this server once LEARN_MIN are logged, until then the old server's too ("old-" ids, see newIds).
+  function warLessons(s) {
+    var log = s.warLog || [], fresh = log.filter(function (e) { return String(e.id).indexOf("old-") !== 0; });
+    return fresh.length >= LEARN_MIN ? fresh : log;
+  }
+  function learned(s) { return warLessons(s).length >= LEARN_MIN; }
+  function lessonsNote(s) {
+    var l = warLessons(s), old = l.filter(function (e) { return String(e.id).indexOf("old-") === 0; }).length;
+    return l.length + " of our wars" + (old ? " (" + (old === l.length ? "all" : old) + " on the old server; this server's own wars take over once " + LEARN_MIN + " are fought here, " + (l.length - old) + " so far)" : "");
+  }
   function chance(s, ratio) {
-    var f = learned(s) ? fitChance(s.warLog) : { k: GUESS_K, b: 0 };
+    var f = learned(s) ? fitChance(warLessons(s)) : { k: GUESS_K, b: 0 };
     return Math.min(95, Math.max(5, Math.round(100 / (1 + Math.exp(-(f.k * Math.log(ratio) + f.b)))))); // never claim a sure thing
   }
   function estimateText(s, us, them) {
@@ -2083,7 +2095,7 @@ function reporter() {
         description: (text || "No families found in our window.").slice(0, 4000),
         color: 0xffbf30,
         footer: { text: "Us: strength " + sc.us.strength.toLocaleString("en-US") + " · " + sc.us.members + " members · avg lv " + sc.us.avg
-          + "\nEstimate from member levels (who registers isn't known). " + ((s.warLog || []).length >= LEARN_MIN ? "Win chances learned from " + s.warLog.length + " of our wars."
+          + "\nEstimate from member levels (who registers isn't known). " + (learned(s) ? "Win chances learned from " + lessonsNote(s) + "."
           : "Percentages are a rough guess until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far).") },
         timestamp: new Date(sc.at).toISOString()
       }]
@@ -4981,7 +4993,7 @@ function reporter() {
       h += "</tbody></table><div class='st'>"
         + "🟢 65%+ · 🟡 40–65% · 🔴 under 40%. "
         + "Strength counts every member by level, since who registers isn't known. "
-        + ((s.warLog || []).length >= LEARN_MIN ? "Percentages are learned from our last " + s.warLog.length + " wars." : "~ = rough guess from levels (1.3× stronger ≈ 63%, 2× ≈ 80%) until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far), then learned from our results.") + "</div>";
+        + (learned(s) ? "Percentages are learned from " + lessonsNote(s) + "." : "~ = rough guess from levels (1.3× stronger ≈ 63%, 2× ≈ 80%) until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far), then learned from our results.") + "</div>";
     } else if (!scanning) {
       h += "<div class='st'>Scan the families ranked up to " + WINDOW + " places above and below us to see who we can attack and how strong they are. It loads about 20 family pages, one after another (takes ~20 seconds).</div>";
     }
