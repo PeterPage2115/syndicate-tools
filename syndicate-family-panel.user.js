@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.43.1
+// @version      2.43.2
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.1";
+  var VERSION = "2.43.2";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -1499,8 +1499,7 @@ function reporter() {
     dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0)}"
       + "html,body{overflow:hidden!important}"
       + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}" // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']){pointer-events:none}"
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']) > *{pointer-events:auto}";
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}";
     if (w) { unscroll(); }
   }
   function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }

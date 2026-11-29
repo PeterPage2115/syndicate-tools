@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.43.1
+// @version      2.43.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.1";
+  var VERSION = "2.43.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.43.2": [
+      "While the panel sits beside the game, the game's \"Play on\" and \"Join the Discord\" buttons are hidden: they covered the right edge of the game, like the gang war map's down arrow. The Discord button at the top of the game stays, and closing the panel brings both back."
+    ],
     "2.43.1": [
       "After the game's wider 16:9 update, the right part of the game (like the up and down arrows of the member list) couldn't be clicked while the panel sat beside the game. It can again."
     ],
@@ -5296,9 +5299,10 @@ function reporter() {
       + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}" // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
       // Since the 16:9 update (29 Nov 2026) the game keeps a full-height column at its right edge for the "Play on" and Discord
       // buttons, made for the extra side space of a wide screen. In the narrower docked game it lies over the right part of the
-      // stage and its empty middle swallowed clicks there (the member list's arrows): clicks now pass through, its buttons still work.
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']){pointer-events:none}"
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']) > *{pointer-events:auto}";
+      // stage: its empty middle swallowed clicks there (the member list's arrows) and its buttons covered game parts (the gang war
+      // map's down arrow). While docked it's hidden; the HUD keeps its own Discord button, and closing the panel brings it back.
+      // Matched by the column's own spot (top right, 1.66vh from the edge), so other fixed parts of the game are left alone.
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}";
     if (w) { unscroll(); }
   }
   function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }
