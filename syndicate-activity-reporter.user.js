@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.43.0
+// @version      2.43.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.0";
+  var VERSION = "2.43.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.43.1": [
+      "After the game's wider 16:9 update, the right part of the game (like the up and down arrows of the member list) couldn't be clicked while the panel sat beside the game. It can again."
+    ],
     "2.43.0": [
       "War alerts in Discord now carry the gear check. A new war: win chance with everyone's real gear if everyone who may fight registers on both sides. The reminder 15 minutes before: with the fighters actually registered on both sides, how many of ours we'd lose and their most dangerous fighter. The level estimate stays beside it.",
       "The new war alert goes out about a minute later than before, while the fighters load. If the check can't be done, the alert goes out without it."
@@ -5290,7 +5293,12 @@ function reporter() {
     // scrolling (equipping a stack of TNT) made the game jump sideways. The page itself never scrolls while docked.
     dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0)}"
       + "html,body{overflow:hidden!important}"
-      + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}"; // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
+      + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}" // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
+      // Since the 16:9 update (29 Nov 2026) the game keeps a full-height column at its right edge for the "Play on" and Discord
+      // buttons, made for the extra side space of a wide screen. In the narrower docked game it lies over the right part of the
+      // stage and its empty middle swallowed clicks there (the member list's arrows): clicks now pass through, its buttons still work.
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']){pointer-events:none}"
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']) > *{pointer-events:auto}";
     if (w) { unscroll(); }
   }
   function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }
