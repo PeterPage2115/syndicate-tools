@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syndicate Crest Contest</title>
+<meta name="description" content="Design your own crest for The Syndicate with the game's crest editor, then post a screenshot in our Discord.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #17120e; --panel: #241c16; --line: #4a3c30; --text: #efe4d6; --muted: #b9a893; --accent: #e0a63a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: radial-gradient(ellipse at top, #2d231b 0%, var(--bg) 60%) fixed, var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 28px; align-items: start; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } .intro { order: 2; } }
+h1 { font-family: Impact, Anton, sans-serif; font-weight: normal; letter-spacing: .5px; font-size: 34px; line-height: 1.1; margin: 0 0 6px; color: #fff; }
+.sub { color: var(--muted); margin: 0 0 20px; }
+ol { margin: 0 0 18px; padding-left: 22px; }
+ol li { margin: 0 0 8px; }
+.note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; color: var(--muted); font-size: 14px; }
+.note b { color: var(--text); }
+kbd { font: 12px/1 ui-monospace, monospace; background: #3a2e25; border: 1px solid #5a4a3c; border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; color: var(--text); }
+.field { display: flex; gap: 8px; align-items: center; margin: 14px 0 0; }
+.field label { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.field input { flex: 1; min-width: 0; background: #120e0b; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; }
+.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.links button { background: #3a2e25; color: var(--text); border: 1px solid #5a4a3c; border-radius: 6px; padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.links button:hover { background: #4a3b2f; }
+.status { min-height: 1.5em; color: var(--accent); font-size: 14px; margin-top: 8px; }
+
+/* The shot: what people screenshot */
+.shot { background: rgba(23, 18, 14, .5); border-radius: 12px; padding: 14px 10px 12px; }
+.editor { display: block; width: 100%; max-width: 500px; margin: 0 auto; aspect-ratio: 300 / 410; overflow: visible; }
+.card { margin: 10px auto 0; max-width: 500px; text-align: center; font-family: "Courier Prime", monospace; font-weight: 700; color: #efe4d6; }
+.card .by { font-size: 17px; }
+.card .by span { color: var(--accent); }
+.card .code { font-size: 12.5px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+
+/* The game's editor, in its own units (300 × 410, origin in the middle of the title bar) */
+.dlg { position: absolute; top: 201px; left: 150px; font: bolder 12px/1.2 "Courier Prime", monospace; user-select: none; -webkit-user-select: none; }
+.dlg img { position: absolute; max-width: none; pointer-events: none; }
+.dlg .title { position: absolute; width: 240px; margin: 0; color: #fff; font: normal 18px/1.3 Impact, Anton, sans-serif; }
+.gb { position: absolute; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; overflow: visible; -webkit-tap-highlight-color: transparent; }
+.gb img { inset: 0; width: 100%; height: 100%; display: none; }
+.gb img[data-s=normal] { display: block; }
+.gb:hover:not(:disabled) img { display: none; }
+.gb:hover:not(:disabled) img[data-s=hover] { display: block; }
+.gb:active:not(:disabled) img { display: none; }
+.gb:active:not(:disabled) img[data-s=pressed] { display: block; }
+.gb[aria-pressed=true] img { display: none; }
+.gb[aria-pressed=true] img[data-s=normal] { display: block; }
+.gb:disabled { cursor: default; filter: grayscale(1); }
+.gb.has-off:disabled { filter: none; }
+.gb.has-off:disabled img { display: none; }
+.gb.has-off:disabled img[data-s=disabled] { display: block; }
+.gb:focus-visible { outline: 2px solid #fff; outline-offset: 1px; border-radius: 4px; }
+.gb .lbl { position: relative; z-index: 1; color: #fff; font: bolder 14px/normal "Courier Prime", monospace; display: flex; align-items: center; justify-content: center; height: 100%; }
+.cost { position: absolute; }
+.cost span { position: absolute; left: 2px; top: -7px; color: #4f4943; white-space: nowrap; }
+.total { position: absolute; top: 188.55px; left: 44.8px; }
+.total span { position: absolute; left: 35.65px; top: -6.8px; color: #fff; white-space: nowrap; }
+.palette { position: absolute; z-index: 2; }
+.crest { position: absolute; left: -124.9px; top: -140px; width: 250px; height: 185px; }
+.crest svg { display: block; width: 100%; height: 100%; }
+.toast { position: absolute; top: -157px; left: -135px; width: 270px; margin: 0; color: #fff; font-size: 11px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <section class="intro">
+    <h1>Design our family crest</h1>
+    <p class="sub">The Syndicate is picking a new crest, and everyone can enter. This is the game's own crest editor with the same symbols, backgrounds, banners and colours, so what you make here is exactly what we can put on the family.</p>
+    <ol>
+      <li>Build your crest with the arrows and the colour buttons. The dice gives you a random one to start from.</li>
+      <li>Type your name in <b>Designed by</b> so we know whose it is.</li>
+      <li>Take a screenshot of the crest window with your name under it. On Windows, <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> lets you cut out just that part.</li>
+      <li>Post it in our Discord. When the entries are in, we'll vote together for the best one.</li>
+    </ol>
+    <div class="note"><b>The gold numbers</b> show what each change would cost the family compared to our crest today, just like in the game. You don't pay anything here: nothing on this page touches the game.</div>
+    <div class="field"><label for="by">Designed by</label><input id="by" maxlength="24" placeholder="your name in the game" autocomplete="nickname"></div>
+    <div class="links">
+      <button type="button" id="copy">Copy a link to my crest</button>
+      <button type="button" id="today">Start from today's crest</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </section>
+  <section class="shot" aria-label="Your crest">
+    <svg class="editor" viewBox="-150 -201 300 410">
+      <foreignObject x="-150" y="-201" width="300" height="410"><div xmlns="http://www.w3.org/1999/xhtml" class="dlg" id="dlg"></div></foreignObject>
+    </svg>
+    <div class="card"><div class="by">Designed by <span id="byShow">…</span></div><div class="code" id="code"></div></div>
+  </section>
+</main>
+<script>
+"use strict";
+var DATA = {"bounds":{"2130_1":{"x":-150.05,"y":-200.75,"width":299.6,"height":409.35},"2129_1":{"x":-56.7,"y":-125.85,"width":113,"height":125.85},"2111_1":{"x":-23.47731,"y":-7.515843079999999,"width":21.45462,"height":14.331686159999999},"571_1":{"x":0,"y":-13.75,"width":73.0025028,"height":27.5},"638_1":{"x":-14.05,"y":-14.05,"width":28.15,"height":28.15},"638_2":{"x":-14.05,"y":-14.05,"width":28.15,"height":28.15},"638_3":{"x":-14.05,"y":-14.05,"width":28.15,"height":28.15},"638_4":{"x":-14.05,"y":-14.05,"width":28.15,"height":28.15},"573_1":{"x":-45.85,"y":-16.05,"width":91.68927079999999,"height":32.15},"573_2":{"x":-45.85,"y":-16.05,"width":91.68927079999999,"height":32.15},"573_3":{"x":-45.85,"y":-16.05,"width":91.68927079999999,"height":32.15},"573_4":{"x":-45.85,"y":-16.05,"width":91.68927079999999,"height":32.15},"2045_1":{"x":-24,"y":-14,"width":47.999345461500006,"height":27.999777075999997},"2045_2":{"x":-24,"y":-14,"width":47.999345461500006,"height":27.999777075999997},"2045_3":{"x":-24,"y":-14,"width":47.999345461500006,"height":27.999777075999997},"2045_4":{"x":-24,"y":-14,"width":47.999345461500006,"height":27.999777075999997},"2076_1":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2076_2":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2076_3":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2076_4":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2073_1":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2073_2":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2073_3":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2073_4":{"x":-13.55,"y":-7.95,"width":27.1,"height":15.9},"2109_1":{"x":-13.5,"y":-7.95,"width":27.05,"height":15.9},"2109_2":{"x":-13.5,"y":-7.95,"width":27.05,"height":15.9},"2109_3":{"x":-13.5,"y":-7.95,"width":27.05,"height":15.9},"2109_4":{"x":-13.5,"y":-7.95,"width":27.05,"height":15.9},"2128_1":{"x":-15,"y":-15.1,"width":30.05,"height":30.15},"2128_2":{"x":-15,"y":-15.1,"width":30.05,"height":30.15},"2128_3":{"x":-15,"y":-15.1,"width":30.05,"height":30.15},"2128_4":{"x":-15,"y":-15.1,"width":30.05,"height":30.15},"2092_1":{"x":-20.4,"y":-9.75,"width":40.849999999999994,"height":19.55},"2092_2":{"x":-20.4,"y":-9.75,"width":40.849999999999994,"height":19.55},"2094_1":{"x":-20.4,"y":-9.8,"width":40.849999999999994,"height":19.6},"2096_1":{"x":-20.4,"y":-9.8,"width":40.849999999999994,"height":19.6},"2098_1":{"x":-20.4,"y":-9.75,"width":40.849999999999994,"height":19.55}},"swatch":{"2109_1":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-13.5 -7.95 27.05 15.9\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -7.95 Q10.75 -7.95 12.15 -6.55 13.55 -5.15 13.55 -3.15 L13.55 3.15 Q13.55 5.15 12.15 6.55 10.75 7.95 8.75 7.95 L-8.7 7.95 Q-10.7 7.95 -12.1 6.55 -13.5 5.15 -13.5 3.15 L-13.5 -3.15 Q-13.5 -5.15 -12.1 -6.55 -10.7 -7.95 -8.7 -7.95 L8.75 -7.95 M11.45 -5.85 Q10.35 -6.95 8.75 -6.95 L-8.7 -6.95 Q-10.25 -6.95 -11.4 -5.85 -12.5 -4.7 -12.5 -3.15 L-12.5 3.15 Q-12.5 4.75 -11.4 5.85 -10.25 6.95 -8.7 6.95 L8.75 6.95 Q10.35 6.95 11.45 5.85 12.55 4.75 12.55 3.15 L12.55 -3.15 Q12.55 -4.7 11.45 -5.85\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 -12.5 -6.95)\"><g transform=\"matrix(1 0 0 1 12.5 6.95)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L12.55 3.15 Q12.55 4.75 11.45 5.85 10.35 6.95 8.75 6.95 L-8.7 6.95 Q-10.25 6.95 -11.4 5.85 -12.5 4.75 -12.5 3.15 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -8.7 -6.95)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.35 6.95 Q17.0 0.05 17.4 0.0 L17.45 0.0 Q19.05 0.0 20.15 1.1 21.25 2.25 21.25 3.8 L21.25 10.1 Q21.25 11.7 20.15 12.8 19.05 13.9 17.45 13.9 L0.0 13.9 Q-0.3 13.9 8.35 6.95\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.8 -6.95 L10.25 -6.65 11.9 -5.25 Q12.55 -4.3 12.55 -3.15 L12.55 -1.95 -12.5 -1.95 -12.5 -3.15 Q-12.5 -4.35 -11.85 -5.3 -11.25 -6.25 -10.2 -6.65 L-8.75 -6.95 8.8 -6.95\" fill=\"url(#s2104_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L11.9 -4.55 Q10.85 -5.95 8.95 -5.95 L-8.0 -5.95 Q-9.6 -5.95 -11.0 -4.75 -12.35 -3.55 -12.55 -1.95 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"url(#s2104_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2104_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2104_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>","2109_2":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-13.5 -7.95 27.05 15.9\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -7.95 Q10.75 -7.95 12.15 -6.55 13.55 -5.15 13.55 -3.15 L13.55 3.15 Q13.55 5.15 12.15 6.55 10.75 7.95 8.75 7.95 L-8.7 7.95 Q-10.7 7.95 -12.1 6.55 -13.5 5.15 -13.5 3.15 L-13.5 -3.15 Q-13.5 -5.15 -12.1 -6.55 -10.7 -7.95 -8.7 -7.95 L8.75 -7.95 M11.45 -5.85 Q10.35 -6.95 8.75 -6.95 L-8.7 -6.95 Q-10.25 -6.95 -11.4 -5.85 -12.5 -4.7 -12.5 -3.15 L-12.5 3.15 Q-12.5 4.75 -11.4 5.85 -10.25 6.95 -8.7 6.95 L8.75 6.95 Q10.35 6.95 11.45 5.85 12.55 4.75 12.55 3.15 L12.55 -3.15 Q12.55 -4.7 11.45 -5.85\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 -12.5 -6.95)\"><g transform=\"matrix(1 0 0 1 12.5 6.95)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L12.55 3.15 Q12.55 4.75 11.45 5.85 10.35 6.95 8.75 6.95 L-8.7 6.95 Q-10.25 6.95 -11.4 5.85 -12.5 4.75 -12.5 3.15 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -8.7 -6.95)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.35 6.95 Q17.0 0.05 17.4 0.0 L17.45 0.0 Q19.05 0.0 20.15 1.1 21.25 2.25 21.25 3.8 L21.25 10.1 Q21.25 11.7 20.15 12.8 19.05 13.9 17.45 13.9 L0.0 13.9 Q-0.3 13.9 8.35 6.95\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M11.45 -5.85 Q12.55 -4.7 12.55 -3.15 L12.55 3.15 Q12.55 4.75 11.45 5.85 10.35 6.95 8.75 6.95 L-8.7 6.95 Q-10.25 6.95 -11.4 5.85 -12.5 4.75 -12.5 3.15 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95 Q10.35 -6.95 11.45 -5.85\" fill=\"#ffffff\" fill-opacity=\"0.29803923\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M8.8 -6.95 L10.25 -6.65 11.9 -5.25 Q12.55 -4.3 12.55 -3.15 L12.55 -1.95 -12.5 -1.95 -12.5 -3.15 Q-12.5 -4.35 -11.85 -5.3 -11.25 -6.25 -10.2 -6.65 L-8.75 -6.95 8.8 -6.95\" fill=\"url(#s2105_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L11.9 -4.55 Q10.85 -5.95 8.95 -5.95 L-8.0 -5.95 Q-9.6 -5.95 -11.0 -4.75 -12.35 -3.55 -12.55 -1.95 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"url(#s2105_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2105_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.5019608\" />\n      <ns0:stop offset=\"0.8941176470588236\" stop-color=\"#ffffff\" stop-opacity=\"0.5019608\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2105_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>","2109_3":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-13.5 -7.95 27.05 15.9\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -7.95 Q10.75 -7.95 12.15 -6.55 13.55 -5.15 13.55 -3.15 L13.55 3.15 Q13.55 5.15 12.15 6.55 10.75 7.95 8.75 7.95 L-8.7 7.95 Q-10.7 7.95 -12.1 6.55 -13.5 5.15 -13.5 3.15 L-13.5 -3.15 Q-13.5 -5.15 -12.1 -6.55 -10.7 -7.95 -8.7 -7.95 L8.75 -7.95 M11.45 -5.85 Q10.35 -6.95 8.75 -6.95 L-8.7 -6.95 Q-10.25 -6.95 -11.4 -5.85 -12.5 -4.7 -12.5 -3.15 L-12.5 3.15 Q-12.5 4.75 -11.4 5.85 -10.25 6.95 -8.7 6.95 L8.75 6.95 Q10.35 6.95 11.45 5.85 12.55 4.75 12.55 3.15 L12.55 -3.15 Q12.55 -4.7 11.45 -5.85\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 -12.5 -6.95)\"><g transform=\"matrix(1 0 0 1 12.5 6.95)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L12.55 3.15 Q12.55 4.75 11.45 5.85 10.35 6.95 8.75 6.95 L-8.7 6.95 Q-10.25 6.95 -11.4 5.85 -12.5 4.75 -12.5 3.15 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -8.7 -6.95)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.35 6.95 Q17.0 0.05 17.4 0.0 L17.45 0.0 Q19.05 0.0 20.15 1.1 21.25 2.25 21.25 3.8 L21.25 10.1 Q21.25 11.7 20.15 12.8 19.05 13.9 17.45 13.9 L0.0 13.9 Q-0.3 13.9 8.35 6.95\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L12.55 3.15 Q12.55 4.75 11.45 5.85 10.35 6.95 8.75 6.95 L-8.7 6.95 Q-10.25 6.95 -11.4 5.85 -12.5 4.75 -12.5 3.15 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"#000000\" fill-opacity=\"0.2\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M8.8 -6.95 L10.25 -6.65 11.9 -5.25 Q12.55 -4.3 12.55 -3.15 L12.55 -1.95 -12.5 -1.95 -12.5 -3.15 Q-12.5 -4.35 -11.85 -5.3 -11.25 -6.25 -10.2 -6.65 L-8.75 -6.95 8.8 -6.95\" fill=\"url(#s2106_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M8.75 -6.95 Q10.35 -6.95 11.45 -5.85 12.55 -4.7 12.55 -3.15 L11.9 -4.55 Q10.85 -5.95 8.95 -5.95 L-8.0 -5.95 Q-9.6 -5.95 -11.0 -4.75 -12.35 -3.55 -12.55 -1.95 L-12.5 -3.15 Q-12.5 -4.7 -11.4 -5.85 -10.25 -6.95 -8.7 -6.95 L8.75 -6.95\" fill=\"url(#s2106_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2106_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0153, 0.0, 0.0, -0.0153, 0.0, -4.45)\" gradientUnits=\"userSpaceOnUse\" id=\"s2106_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>","2128_1":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-15.0 -15.1 30.05 30.15\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M13.05 -9.3 Q13.05 -10.85 11.95 -12.0 10.85 -13.1 9.25 -13.1 L-9.2 -13.1 Q-10.75 -13.1 -11.9 -12.0 -13.0 -10.85 -13.0 -9.3 L-13.0 9.25 Q-13.0 10.85 -11.9 11.95 -10.75 13.05 -9.2 13.05 L9.25 13.05 Q10.85 13.05 11.95 11.95 13.05 10.85 13.05 9.25 L13.05 -9.3 M9.25 -15.1 Q11.65 -15.1 13.35 -13.4 15.05 -11.7 15.05 -9.3 L15.05 9.25 Q15.05 11.65 13.35 13.35 11.65 15.05 9.25 15.05 L-9.2 15.05 Q-11.6 15.05 -13.3 13.35 -15.0 11.65 -15.0 9.25 L-15.0 -9.3 Q-15.0 -11.7 -13.3 -13.4 -11.6 -15.1 -9.2 -15.1 L9.25 -15.1\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 0.0 0.05)\"><g transform=\"matrix(1 0 0 1 -13.05 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M22.25 0.0 Q23.8 0.0 24.95 1.15 26.05 2.25 26.05 3.85 L26.05 22.35 Q26.05 23.95 24.95 25.05 23.85 26.15 22.25 26.15 L3.8 26.15 Q2.25 26.15 1.1 25.05 0.0 23.95 0.0 22.35 L0.0 3.85 Q0.0 2.25 1.1 1.15 2.25 0.0 3.8 0.0 L22.25 0.0\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -9.25 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M0.0 26.15 L18.45 0.0 Q20.0 0.0 21.15 1.15 22.25 2.25 22.25 3.85 L22.25 22.35 Q22.25 23.95 21.15 25.05 20.05 26.15 18.45 26.15 L0.0 26.15\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M9.25 -13.05 Q10.85 -13.05 11.95 -11.95 13.05 -10.8 13.05 -9.25 L13.05 -2.65 -13.1 -2.65 -13.1 -9.25 Q-13.1 -10.8 -12.0 -11.95 -10.85 -13.05 -9.3 -13.05 L9.25 -13.05\" fill=\"url(#s2123_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M9.15 -13.1 Q10.75 -13.1 11.85 -12.0 12.95 -10.85 12.95 -9.3 L12.3 -10.7 Q11.25 -12.1 9.35 -12.1 L-8.65 -12.1 Q-10.2 -12.1 -11.2 -11.15 -12.15 -10.25 -12.35 -8.65 L-13.15 -2.7 -13.15 -9.3 Q-13.15 -10.85 -12.05 -12.0 -10.9 -13.1 -9.35 -13.1 L9.15 -13.1\" fill=\"url(#s2123_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.05, -7.85)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.1, -7.9)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>","2128_2":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-15.0 -15.1 30.05 30.15\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M13.05 -9.3 Q13.05 -10.85 11.95 -12.0 10.85 -13.1 9.25 -13.1 L-9.2 -13.1 Q-10.75 -13.1 -11.9 -12.0 -13.0 -10.85 -13.0 -9.3 L-13.0 9.25 Q-13.0 10.85 -11.9 11.95 -10.75 13.05 -9.2 13.05 L9.25 13.05 Q10.85 13.05 11.95 11.95 13.05 10.85 13.05 9.25 L13.05 -9.3 M9.25 -15.1 Q11.65 -15.1 13.35 -13.4 15.05 -11.7 15.05 -9.3 L15.05 9.25 Q15.05 11.65 13.35 13.35 11.65 15.05 9.25 15.05 L-9.2 15.05 Q-11.6 15.05 -13.3 13.35 -15.0 11.65 -15.0 9.25 L-15.0 -9.3 Q-15.0 -11.7 -13.3 -13.4 -11.6 -15.1 -9.2 -15.1 L9.25 -15.1\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 0.0 0.05)\"><g transform=\"matrix(1 0 0 1 -13.05 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M22.25 0.0 Q23.8 0.0 24.95 1.15 26.05 2.25 26.05 3.85 L26.05 22.35 Q26.05 23.95 24.95 25.05 23.85 26.15 22.25 26.15 L3.8 26.15 Q2.25 26.15 1.1 25.05 0.0 23.95 0.0 22.35 L0.0 3.85 Q0.0 2.25 1.1 1.15 2.25 0.0 3.8 0.0 L22.25 0.0\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -9.25 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M0.0 26.15 L18.45 0.0 Q20.0 0.0 21.15 1.15 22.25 2.25 22.25 3.85 L22.25 22.35 Q22.25 23.95 21.15 25.05 20.05 26.15 18.45 26.15 L0.0 26.15\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M9.2 -13.05 Q10.75 -13.05 11.9 -11.9 13.0 -10.8 13.0 -9.2 L13.0 9.3 Q13.0 10.9 11.9 12.0 10.8 13.1 9.2 13.1 L-9.25 13.1 Q-10.8 13.1 -11.95 12.0 -13.05 10.9 -13.05 9.3 L-13.05 -9.2 Q-13.05 -10.8 -11.95 -11.9 -10.8 -13.05 -9.25 -13.05 L9.2 -13.05\" fill=\"#ffffff\" fill-opacity=\"0.29803923\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M9.25 -13.05 Q10.85 -13.05 11.95 -11.95 13.05 -10.8 13.05 -9.25 L13.05 -2.65 -13.1 -2.65 -13.1 -9.25 Q-13.1 -10.8 -12.0 -11.95 -10.85 -13.05 -9.3 -13.05 L9.25 -13.05\" fill=\"url(#s2123_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M9.15 -13.1 Q10.75 -13.1 11.85 -12.0 12.95 -10.85 12.95 -9.3 L12.3 -10.7 Q11.25 -12.1 9.35 -12.1 L-8.65 -12.1 Q-10.2 -12.1 -11.2 -11.15 -12.15 -10.25 -12.35 -8.65 L-13.15 -2.7 -13.15 -9.3 Q-13.15 -10.85 -12.05 -12.0 -10.9 -13.1 -9.35 -13.1 L9.15 -13.1\" fill=\"url(#s2123_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.05, -7.85)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.1, -7.9)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>","2128_3":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-15.0 -15.1 30.05 30.15\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M13.05 -9.3 Q13.05 -10.85 11.95 -12.0 10.85 -13.1 9.25 -13.1 L-9.2 -13.1 Q-10.75 -13.1 -11.9 -12.0 -13.0 -10.85 -13.0 -9.3 L-13.0 9.25 Q-13.0 10.85 -11.9 11.95 -10.75 13.05 -9.2 13.05 L9.25 13.05 Q10.85 13.05 11.95 11.95 13.05 10.85 13.05 9.25 L13.05 -9.3 M9.25 -15.1 Q11.65 -15.1 13.35 -13.4 15.05 -11.7 15.05 -9.3 L15.05 9.25 Q15.05 11.65 13.35 13.35 11.65 15.05 9.25 15.05 L-9.2 15.05 Q-11.6 15.05 -13.3 13.35 -15.0 11.65 -15.0 9.25 L-15.0 -9.3 Q-15.0 -11.7 -13.3 -13.4 -11.6 -15.1 -9.2 -15.1 L9.25 -15.1\" fill=\"#66615c\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 0.0 0.05)\"><g transform=\"matrix(1 0 0 1 -13.05 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M22.25 0.0 Q23.8 0.0 24.95 1.15 26.05 2.25 26.05 3.85 L26.05 22.35 Q26.05 23.95 24.95 25.05 23.85 26.15 22.25 26.15 L3.8 26.15 Q2.25 26.15 1.1 25.05 0.0 23.95 0.0 22.35 L0.0 3.85 Q0.0 2.25 1.1 1.15 2.25 0.0 3.8 0.0 L22.25 0.0\" fill=\"{{color_0}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g><g transform=\"matrix(1 0 0 1 -9.25 -13.1)\"><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M0.0 26.15 L18.45 0.0 Q20.0 0.0 21.15 1.15 22.25 2.25 22.25 3.85 L22.25 22.35 Q22.25 23.95 21.15 25.05 20.05 26.15 18.45 26.15 L0.0 26.15\" fill=\"{{color_1}}\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g></g></g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M9.2 -13.05 Q10.75 -13.05 11.9 -11.9 13.0 -10.8 13.0 -9.2 L13.0 9.3 Q13.0 10.9 11.9 12.0 10.8 13.1 9.2 13.1 L-9.25 13.1 Q-10.8 13.1 -11.95 12.0 -13.05 10.9 -13.05 9.3 L-13.05 -9.2 Q-13.05 -10.8 -11.95 -11.9 -10.8 -13.05 -9.25 -13.05 L9.2 -13.05\" fill=\"#000000\" fill-opacity=\"0.2\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n</g><g transform=\"matrix(1 0 0 1 0.0 0.0)\"><ns0:g xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:path d=\"M9.25 -13.05 Q10.85 -13.05 11.95 -11.95 13.05 -10.8 13.05 -9.25 L13.05 -2.65 -13.1 -2.65 -13.1 -9.25 Q-13.1 -10.8 -12.0 -11.95 -10.85 -13.05 -9.3 -13.05 L9.25 -13.05\" fill=\"url(#s2123_gradient0)\" fill-rule=\"evenodd\" stroke=\"none\" />\n    <ns0:path d=\"M9.15 -13.1 Q10.75 -13.1 11.85 -12.0 12.95 -10.85 12.95 -9.3 L12.3 -10.7 Q11.25 -12.1 9.35 -12.1 L-8.65 -12.1 Q-10.2 -12.1 -11.2 -11.15 -12.15 -10.25 -12.35 -8.65 L-13.15 -2.7 -13.15 -9.3 Q-13.15 -10.85 -12.05 -12.0 -10.9 -13.1 -9.35 -13.1 L9.15 -13.1\" fill=\"url(#s2123_gradient1)\" fill-rule=\"evenodd\" stroke=\"none\" />\n  </ns0:g>\n  <ns0:defs xmlns:ns0=\"http://www.w3.org/2000/svg\">\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.05, -7.85)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient0\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n    <ns0:linearGradient gradientTransform=\"matrix(0.0159, 0.0, 0.0, -0.0159, -0.1, -7.9)\" gradientUnits=\"userSpaceOnUse\" id=\"s2123_gradient1\" spreadMethod=\"pad\" x1=\"-819.2\" x2=\"819.2\">\n      <ns0:stop offset=\"0.7568627450980392\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n      <ns0:stop offset=\"0.9098039215686274\" stop-color=\"#ffffff\" stop-opacity=\"0.49803922\" />\n    </ns0:linearGradient>\n  </ns0:defs>\n</g></svg>"},"crest":{"1_1_1":{"colors":[16318443,15456951,12695970,11573101,9269854,8024170,12233935],"text":[0,-56.9]},"1_2_1":{"colors":[16318443,15456951,12695970,11573101,9269854,8024170,12233935],"text":[1.05,-58]},"1_3_1":{"colors":[16318443,15456951,12695970,11573101,9269854,8024170,12233935],"text":[0,-41.6]},"1_4_1":{"colors":[[16318443,16244114],[15456951,11372624],[12695970,15356484],[11573101,12110991],[9269854,16751687],[8024170,2463152],[12233935,16746839]],"text":[0,-43]},"1_5_1":{"colors":[[16318443,16244114],[15456951,11372624],[12695970,15356484],[11573101,12110991],[9269854,16751687],[8024170,2463152],[12233935,16746839]],"text":[19.4,-43.8]},"1_6_1":{"colors":[16318443,15456951,12695970,11573101,9269854,8024170,12233935]},"2_1_1":{"colors":[[16318443,12233935],[16772989,2463152],[16770609,16746839],[15356484,16318443],[16746839,13185830],[16742429,16772989],[16758405,16742429],[12233935,2463152],[2463152,12110991]]},"2_2_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_3_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_4_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_5_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_6_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_7_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_8_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_9_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_10_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_11_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_12_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"2_13_1":{"colors":[14079702,13944758,16772989,16244114,16758405,16746839,15366768,11372624,12110991]},"3_1_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_2_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_3_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_4_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_5_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_6_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_7_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_8_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_9_1":{"colors":[15456951,8023654,16770609,16238398,16751687,16742429,13185830,877946,9858767]},"3_9_2":{"colors":[15456951,8023654,16770609,16238398,16751687,16742429,13185830,877946,9858767]},"3_10_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_10_2":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_10_3":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_10_4":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_10_5":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_11_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_12_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_12_2":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_12_3":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_13_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_13_2":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_13_3":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_13_4":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_13_5":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_14_1":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_14_2":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_14_3":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_14_4":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_14_5":{"colors":[15456951,11575428,16770609,16238398,16751687,16742429,15356484,11365646,10079283]},"3_15_1":{"colors":[[15456951,16742429],[16238398,13185830],[16318443,2463152],[11575428,16772989],[12110991,15356484],[16770609,2463152],[16751687,14476999],[15356484,15456951],[16770609,8023654]]},"3_15_2":{"colors":[[15456951,16742429],[16238398,13185830],[16318443,2463152],[11575428,16772989],[12110991,15356484],[16770609,2463152],[16751687,14476999],[15356484,15456951],[16770609,8023654]]},"3_16_1":{"colors":[16742429,15356484,12233935,2463152,10079283,11365646,15456951,13185830,16770609]},"3_17_1":{"colors":[[2463152,13185830],[13185830,16772989],[9858767,10079283],[15456951,2463152],[16742429,877946],[10079283,15356484],[16770609,9858767],[9858767,15366768],[11575428,16244114]]}},"alias":{"1_6_1_1":"1_6_1_0","1_6_1_2":"1_6_1_0","1_6_1_3":"1_6_1_0","1_6_1_4":"1_6_1_0","1_6_1_5":"1_6_1_0","1_6_1_6":"1_6_1_0"}};
+var FAMILY = "The Syndicate";
+var TODAY = {primary:1,primaryVariation:1,primaryColor:0,secondary:1,secondaryColor:0,banderole:1,banderoleColor:0}; // our crest in the game today: the gold numbers compare against it
+var IMG = "https://mafiareborn.com/assets/img/";
+
+// ---- the game's crest rules (copied from the game) ----
+var LAYER = { primary: 3, secondary: 2, banderole: 1 };
+var COUNT = { primary: 17, secondary: 13, banderole: 6 };
+var VARIATIONS = [1, 1, 1, 1, 1, 1, 1, 1, 2, 5, 1, 3, 5, 5, 2, 1, 1];
+var NAME = { primary: "Symbol", variation: "Variation", secondary: "Background", banderole: "Banner" };
+var nVar = function (p) { return VARIATIONS[p - 1]; };
+function key(c, t) { return LAYER[t] + "_" + c[t] + "_" + (t === "primary" ? c.primaryVariation || 1 : 1); }
+function colorIdx(c, t) { return t === "banderole" && c.banderole === 6 ? 0 : c[t + "Color"] || 0; }
+function colorsOf(c, t) { return DATA.crest[key(c, t)].colors; }
+function layerSrc(c, t) { var k = key(c, t) + "_" + colorIdx(c, t); return IMG + "family/crests/" + (DATA.alias[k] || k) + ".svg"; }
+function priceOf(t, v) { return (t === "primary" ? 250 : t === "secondary" ? 100 : 50) * v; }
+function changed(a, b, t) { return a[t] !== b[t] || colorIdx(a, t) !== colorIdx(b, t) || (t === "primary" && (a.primaryVariation || 1) !== (b.primaryVariation || 1)); }
+function total(a, b) { return Object.keys(LAYER).reduce(function (n, t) { return n + (changed(a, b, t) ? priceOf(t, b[t]) : 0); }, 0); }
+function step(c, t, d) {
+  var o = Object.assign({}, c);
+  if (t === "variation") { var n = nVar(c.primary); o.primaryVariation = ((c.primaryVariation || 1) - 1 + d + n) % n + 1; return o; }
+  o[t] = (c[t] - 1 + d + COUNT[t]) % COUNT[t] + 1; o[t + "Color"] = 0; if (t === "primary") { o.primaryVariation = 1; }
+  return o;
+}
+function random() {
+  var r = function (n) { return Math.floor(Math.random() * n); }, p = r(17) + 1, b = r(6) + 1;
+  return { primary: p, secondary: r(13) + 1, banderole: b, primaryVariation: r(nVar(p)) + 1, primaryColor: r(9), secondaryColor: r(9), banderoleColor: b === 6 ? 0 : r(7) };
+}
+function valid(c) {
+  return c && c.primary >= 1 && c.primary <= 17 && c.secondary >= 1 && c.secondary <= 13 && c.banderole >= 1 && c.banderole <= 6
+    && (c.primaryVariation || 1) <= nVar(c.primary) && c.primaryColor >= 0 && c.primaryColor <= 8 && c.secondaryColor >= 0 && c.secondaryColor <= 8 && c.banderoleColor >= 0 && c.banderoleColor <= 6
+    && colorsOf(c, "primary")[c.primaryColor] !== undefined && colorsOf(c, "secondary")[c.secondaryColor] !== undefined && (c.banderole === 6 || colorsOf(c, "banderole")[c.banderoleColor] !== undefined);
+}
+
+// ---- drawing ----
+function el(tag, attrs, kids) {
+  var e = document.createElement(tag);
+  for (var a in attrs || {}) { if (a === "style") { Object.assign(e.style, attrs[a]); } else if (a === "text") { e.textContent = attrs[a]; } else if (attrs[a] !== false && attrs[a] != null) { e.setAttribute(a, attrs[a]); } }
+  (kids || []).forEach(function (k) { if (k) { e.appendChild(k); } });
+  return e;
+}
+function box(b, x, y) { return { left: x + b.x + "px", top: y + b.y + "px", width: b.width + "px", height: b.height + "px" }; }
+function asset(id, x, y) { return el("img", { src: IMG + "family/" + id + ".svg", alt: "", draggable: "false", style: box(DATA.bounds[id], x || 0, y || 0) }); }
+function hex(n) { return "#" + n.toString(16).padStart(6, "0"); }
+function swatchArt(sprite, st, colors) {
+  var n = Array.isArray(colors) ? colors : [colors], t = DATA.swatch[sprite + "_" + st];
+  return "data:image/svg+xml," + encodeURIComponent(t.replace(/\{\{color_([01])\}\}/g, function (m, i) { var v = n[+i]; return hex(v === undefined ? n[0] : v); }));
+}
+// One of the game's picture buttons: normal / hover / pressed (and a greyed-out picture when it has one).
+function button(sprite, x, y, label, opts) {
+  opts = opts || {};
+  var b = DATA.bounds[sprite + "_1"], folder = sprite === 638 ? "dialog/" : "family/", off = !!DATA.bounds[sprite + "_4"];
+  var src = function (st) { return opts.colors !== undefined && st !== 4 && DATA.swatch[sprite + "_" + st] ? swatchArt(sprite, st, opts.colors) : IMG + folder + sprite + "_" + st + ".svg"; };
+  var btn = el("button", { type: "button", class: "gb" + (off ? " has-off" : ""), "aria-label": label, title: label, "aria-pressed": opts.pressed === undefined ? null : String(opts.pressed), "aria-expanded": opts.expanded === undefined ? null : String(opts.expanded), style: box(b, x, y) }, [
+    el("img", { "data-s": "normal", src: src(1), alt: "" }), el("img", { "data-s": "hover", src: src(2), alt: "" }), el("img", { "data-s": "pressed", src: src(3), alt: "" }),
+    off ? el("img", { "data-s": "disabled", src: src(4), alt: "" }) : null,
+    opts.text ? el("span", { class: "lbl", text: opts.text }) : null
+  ]);
+  btn.disabled = !!opts.disabled;
+  if (opts.onClick) { btn.addEventListener("click", function (e) { e.stopPropagation(); opts.onClick(e); }); }
+  return btn;
+}
+var SVGNS = "http://www.w3.org/2000/svg";
+function crestSvg(c, name) {
+  var svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "-125 -185 250 185"); svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); svg.setAttribute("aria-label", name + " crest"); svg.setAttribute("role", "img");
+  ["secondary", "primary", "banderole"].forEach(function (t) {
+    var im = document.createElementNS(SVGNS, "image");
+    im.setAttribute("href", layerSrc(c, t)); im.setAttribute("x", -125); im.setAttribute("y", -185); im.setAttribute("width", 250); im.setAttribute("height", 185);
+    svg.appendChild(im);
+  });
+  var at = DATA.crest[key(c, "banderole")].text;
+  if (at) {
+    var tx = document.createElementNS(SVGNS, "text");
+    tx.setAttribute("x", at[0]); tx.setAttribute("y", at[1] + (c.banderole === 3 ? 8 : 3)); tx.setAttribute("text-anchor", "middle");
+    tx.setAttribute("style", "font-family:Impact,Anton,sans-serif;font-weight:normal;font-size:" + (c.banderole === 3 ? 11.9 : 11.8) + "px;fill:#000");
+    tx.textContent = name; svg.appendChild(tx);
+  }
+  return svg;
+}
+
+// ---- the editor ----
+var POS = { // where the game places everything in the editor (title bar middle = 0,0)
+  title: [-135.3, -189.55], close: [124.95, -178.75], save: [-1.75, 188.05], random: [-115.35, 81.35],
+  icon: { variation: [2092, 4.65, 101.05], primary: [2094, 4.65, 74.7], secondary: [2096, 4.6, 127.7], banderole: [2098, 4.65, 151] },
+  next: { primary: 74.75, variation: 101.1, secondary: 127.7, banderole: 151.05 }, nextX: 45.45, prevX: -35.7,
+  color: { primary: 74.75, secondary: 127.7, banderole: 151 }, colorX: -68,
+  cost: { primary: [89.25, 76.25], secondary: [89.25, 128.8], banderole: [89.25, 149.8] },
+  palette: { primary: [-68, 66.75], secondary: [-68, 119.7], banderole: [-68, 143] },
+  swatch: [[-35.15, -104.4], [.05, -104.4], [35.4, -104.4], [-35.15, -68.7], [.05, -68.7], [35.4, -68.7], [-35.15, -33.05], [.05, -33.05], [35.4, -33.05]]
+};
+var state = { crest: null, open: null, by: "", note: "" };
+var dlg = document.getElementById("dlg");
+
+function draw() {
+  var c = state.crest, base = TODAY || c, frag = [];
+  frag.push(asset("2130_1"));
+  frag.push(el("h2", { class: "title", text: "Family crest", style: { left: POS.title[0] + "px", top: POS.title[1] + "px" } }));
+  frag.push(button(638, POS.close[0], POS.close[1], TODAY ? "Back to today's crest" : "Start over", { onClick: function () { set(TODAY || random(), "Back to " + (TODAY ? "today's crest." : "a fresh start.")); } }));
+  if (state.note) { frag.push(el("p", { class: "toast", text: state.note, role: "status" })); }
+  var cr = el("div", { class: "crest" }); cr.appendChild(crestSvg(c, FAMILY)); frag.push(cr);
+  frag.push(button(2045, POS.random[0], POS.random[1], "Randomize crest", { onClick: function () { set(random()); } }));
+  ["primary", "variation", "secondary", "banderole"].forEach(function (t) {
+    var ic = POS.icon[t], one = t === "variation" && nVar(c.primary) === 1;
+    frag.push(asset(ic[0] + "_" + (one ? 2 : 1), ic[1], ic[2]));
+    frag.push(button(2073, POS.prevX, POS.next[t], "Previous " + NAME[t].toLowerCase(), { disabled: one, onClick: function () { set(step(state.crest, t, -1)); } }));
+    frag.push(button(2076, POS.nextX, POS.next[t], "Next " + NAME[t].toLowerCase(), { disabled: one, onClick: function () { set(step(state.crest, t, 1)); } }));
+    if (t === "variation") { return; }
+    frag.push(button(2109, POS.colorX, POS.color[t], NAME[t] + " color", {
+      disabled: t === "banderole" && c.banderole === 6, expanded: state.open === t, colors: colorsOf(c, t)[colorIdx(c, t)],
+      onClick: function () { state.open = state.open === t ? null : t; draw(); }
+    }));
+    if (changed(base, c, t)) {
+      var p = POS.cost[t], v = priceOf(t, c[t]);
+      frag.push(el("div", { class: "cost", style: { left: p[0] + "px", top: p[1] + "px" } }, [asset("2111_1"), el("span", { text: v, "aria-label": NAME[t] + " cost: " + v + " gold" })]));
+    }
+  });
+  var sum = total(base, c);
+  frag.push(button(573, POS.save[0], POS.save[1], "Copy a link to this crest", { text: "Save", disabled: sum === 0, onClick: copyLink }));
+  if (sum > 0) { frag.push(el("div", { class: "total", "aria-label": "Total: " + sum + " family gold" }, [asset("571_1"), el("span", { text: sum })])); }
+  if (state.open) {
+    var o = state.open, pp = POS.palette[o], list = colorsOf(c, o);
+    frag.push(el("div", { class: "palette", role: "group", "aria-label": NAME[o] + " palette", style: { left: pp[0] + "px", top: pp[1] + "px" } }, [asset("2129_1")].concat(POS.swatch.map(function (s, i) {
+      return button(2128, s[0], s[1], NAME[o] + " color " + (i + 1), { disabled: list[i] === undefined, pressed: colorIdx(c, o) === i, colors: list[i] === undefined ? undefined : list[i],
+        onClick: function () { var n = Object.assign({}, state.crest); n[o + "Color"] = i; state.open = null; set(n); } });
+    }))));
+  }
+  dlg.replaceChildren.apply(dlg, frag);
+  document.getElementById("code").textContent = describe(c);
+  document.getElementById("byShow").textContent = state.by || "…";
+}
+function describe(c) {
+  return "Symbol " + c.primary + (nVar(c.primary) > 1 ? "." + (c.primaryVariation || 1) : "") + " colour " + (c.primaryColor + 1)
+    + " · Background " + c.secondary + " colour " + (c.secondaryColor + 1)
+    + " · Banner " + c.banderole + (c.banderole === 6 ? "" : " colour " + (c.banderoleColor + 1));
+}
+function set(c, note) {
+  state.crest = c; state.note = note || ""; state.open = null;
+  try { history.replaceState(null, "", "#" + toHash(c)); } catch (e) { /* not allowed here: fine */ }
+  draw();
+}
+function toHash(c) { return [c.primary, c.primaryVariation || 1, c.primaryColor, c.secondary, c.secondaryColor, c.banderole, c.banderoleColor].join("-") + (state.by ? "~" + encodeURIComponent(state.by) : ""); }
+function fromHash(h) {
+  var m = /^#?(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)(?:~(.*))?$/.exec(h || "");
+  if (!m) { return null; }
+  var c = { primary: +m[1], primaryVariation: +m[2], primaryColor: +m[3], secondary: +m[4], secondaryColor: +m[5], banderole: +m[6], banderoleColor: +m[7] };
+  if (m[8]) { try { state.by = decodeURIComponent(m[8]).slice(0, 24); } catch (e) { /* bad name: skip */ } }
+  return valid(c) ? c : null;
+}
+function say(t) { var s = document.getElementById("status"); s.textContent = t; clearTimeout(say.t); say.t = setTimeout(function () { s.textContent = ""; }, 5000); }
+function copyLink() {
+  var url = location.href.split("#")[0] + "#" + toHash(state.crest);
+  var done = function () { say("Link copied. Anyone who opens it sees your crest exactly like this."); };
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(done, function () { prompt("Copy this link:", url); }); }
+  else { prompt("Copy this link:", url); }
+}
+
+document.addEventListener("click", function () { if (state.open) { state.open = null; draw(); } });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && state.open) { state.open = null; draw(); } });
+var byIn = document.getElementById("by");
+byIn.addEventListener("input", function () {
+  state.by = byIn.value.trim();
+  try { localStorage.setItem("crest-by", state.by); } catch (e) { /* storage off: fine */ }
+  try { history.replaceState(null, "", "#" + toHash(state.crest)); } catch (e) { /* fine */ }
+  document.getElementById("byShow").textContent = state.by || "…";
+});
+document.getElementById("copy").addEventListener("click", copyLink);
+var todayBtn = document.getElementById("today");
+if (TODAY) { todayBtn.addEventListener("click", function () { set(Object.assign({}, TODAY), "This is our crest today."); }); } else { todayBtn.hidden = true; }
+
+var start = fromHash(location.hash);
+if (!state.by) { try { state.by = localStorage.getItem("crest-by") || ""; } catch (e) { /* fine */ } }
+byIn.value = state.by;
+set(start || random());
+</script>
+</body>
+</html>
