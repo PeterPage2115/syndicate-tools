@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loadout Planner</title>
+<meta name="description" content="Plan your Mafia Reborn combat equipment: every weapon, skill, accessory, ammo and consumable, on the game's own grid.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #17120e; --paper: #fff6ee; --paper2: #fdeee2; --line: #fad5cb; --ink: #4f4943; --red: #ee6d5f; --muted: #8b7d70; --tan: #c4ac86; --blue: #2394b9; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: radial-gradient(ellipse at top, #2d231b 0%, var(--bg) 60%) fixed, var(--bg); color: var(--ink); font: 14px/1.45 "Courier Prime", ui-monospace, monospace; font-weight: 700; min-height: 100vh; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 18px 16px 40px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--paper); border-radius: 10px; padding: 14px 16px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.45); min-width: 0; }
+h1, h2 { font-family: Impact, Anton, sans-serif; font-weight: normal; color: var(--red); margin: 0; line-height: 1.05; }
+h1 { font-size: 30px; }
+h2 { font-size: 22px; }
+.rule { height: 3px; background: #000; margin: 8px 0 12px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.slots { display: flex; gap: 5px; }
+.slots button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #0e5f78; background: linear-gradient(#3fb4d8, #1a7898); color: #fff; font: normal 16px/1 Impact, Anton, sans-serif; cursor: pointer; box-shadow: 0 2px 0 #0b4a5e; }
+.slots button[aria-pressed=true] { background: linear-gradient(#2a3f47, #11222a); border-color: #000; }
+.slots button:focus-visible, .tabs button:focus-visible, .btn:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
+label { color: var(--muted); }
+select, input[type=search] { max-width: 100%; min-width: 0; font: inherit; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.btn { font: inherit; color: #fff; background: linear-gradient(#3fb4d8, #1a7898); border: 2px solid #0e5f78; border-radius: 7px; padding: 5px 12px; cursor: pointer; box-shadow: 0 2px 0 #0b4a5e; }
+.btn.gray { background: linear-gradient(#ded3c8, #8a7f74); border-color: #6d635a; box-shadow: 0 2px 0 #574e46; }
+.btn.red { background: linear-gradient(#f08070, #c93326); border-color: #8e2219; box-shadow: 0 2px 0 #74190f; }
+.btn:disabled { filter: grayscale(1); opacity: .6; cursor: default; }
+
+/* The grid, in the game's units: 12 × 8 cells of 10, gap 0.5 → 126.5 × 84.5 */
+.grid { position: relative; width: 100%; aspect-ratio: 126.5 / 84.5; background: var(--paper); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
+.cell { position: absolute; width: calc(10 / 126.5 * 100%); height: calc(10 / 84.5 * 100%); border: 1px solid var(--line); background: var(--paper); }
+.cell.on { background: var(--tan); border-color: #b49a72; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.35); }
+.cell.next { background: repeating-linear-gradient(-65deg, var(--paper) 0 3px, #eab7a0 3px 4px); border-color: #eab7a0; }
+.cell.ok { background: #7abf0ce1; }
+.cell.bad { background: #df0a0aa2; }
+.tile { position: absolute; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 1.3vw 0 #00000094; cursor: grab; outline: none; }
+.tile.off { background: #a3a3a3df !important; }
+.tile.sel::after { content: ""; position: absolute; inset: -3px; border: 3px solid #fff; border-radius: 3px; box-shadow: 0 0 0 2px #000, 0 0 10px #fff; pointer-events: none; }
+.tile:focus-visible::after { content: ""; position: absolute; inset: -3px; border: 3px dashed var(--blue); pointer-events: none; }
+.tile .art { width: 92%; height: 92%; }
+.tile.drag { opacity: .2; }
+.art { display: block; pointer-events: none; }
+.art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ghost { position: fixed; z-index: 50; pointer-events: none; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 14px #00000094, 0 8px 20px rgba(0,0,0,.4); opacity: .92; }
+.ghost .art { width: 92%; height: 92%; }
+
+.info { margin-top: 12px; display: grid; gap: 10px; }
+.sel-box { border: 2px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--paper2); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; min-height: 64px; }
+.sel-box .thumb { width: 76px; height: 50px; display: flex; align-items: center; justify-content: center; border-radius: 4px; box-shadow: inset 0 0 10px #00000094; }
+.sel-box .thumb .art { width: 90%; height: 90%; }
+.sel-box .name { font-size: 15px; color: #000; }
+.sel-box .why { color: #c93326; font-size: 13px; }
+.sel-box .ok { color: #4e7a07; font-size: 13px; }
+.hint { color: var(--muted); font-size: 13px; }
+.sum { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--ink); }
+.sum b { color: #000; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #fff; border: 1px solid var(--line); }
+.inactive { color: #c93326; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tabs button { font: inherit; padding: 5px 11px; border-radius: 16px; border: 2px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+.tabs button[aria-pressed=true] { background: var(--red); border-color: #c95547; color: #fff; }
+.kinds button { padding: 3px 9px; font-size: 13px; }
+.kinds button[aria-pressed=true] { background: var(--ink); border-color: #000; }
+.picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; max-height: min(70vh, 760px); overflow: auto; padding: 2px 4px 4px 2px; }
+.card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #fff; border: 2px solid var(--line); cursor: grab; touch-action: none; }
+.card:hover { border-color: #e9a99b; }
+.card:focus-visible { outline: 3px solid var(--blue); outline-offset: 1px; }
+.card .pic { height: 66px; border-radius: 4px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 10px #00000094; }
+.card .pic .art { width: 90%; height: 88%; }
+.card .nm { font-size: 12px; line-height: 1.2; color: #000; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.4em; }
+.card .meta { font-size: 11px; color: var(--muted); }
+.empty { color: var(--muted); padding: 20px 4px; }
+footer { grid-column: 1 / -1; text-align: center; color: #b9a893; font: 400 13px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="panel" aria-label="Combat equipment">
+    <div class="head">
+      <h1>Combat equipment</h1>
+      <div class="slots" role="group" aria-label="Loadouts" id="slots"></div>
+    </div>
+    <div class="rule"></div>
+    <div class="controls">
+      <label for="size">Grid</label>
+      <select id="size"></select>
+      <label for="tier">Rarity for new items</label>
+      <select id="tier"></select>
+    </div>
+    <div class="grid" id="grid" aria-label="Equipment grid"></div>
+    <div class="info">
+      <div class="sel-box" id="sel" aria-live="polite"></div>
+      <div class="sum" id="sum"></div>
+      <div class="controls">
+        <button class="btn" id="share" type="button">Copy link to this loadout</button>
+        <button class="btn red" id="clear" type="button">Empty this loadout</button>
+        <span class="hint" id="status" role="status"></span>
+      </div>
+      <p class="hint">Drag items from the list onto the grid, or tap one to drop it in the first free spot. Drag a placed item to move it, or off the grid to take it out. Tap a placed item to change its rarity or remove it (<kbd>Delete</kbd>). Your 4 loadouts are saved in this browser.</p>
+    </div>
+  </section>
+  <section class="panel" aria-label="Items">
+    <div class="head"><h2>Items</h2><input type="search" id="q" placeholder="Search…" aria-label="Search items"></div>
+    <div class="rule"></div>
+    <div class="tabs" role="group" aria-label="Item type" id="types"></div>
+    <div class="tabs kinds" role="group" aria-label="Weapon type" id="kinds"></div>
+    <div class="picker" id="picker"></div>
+  </section>
+  <footer>Pictures and rules come from the game. Nothing here touches your account.</footer>
+</div>
+<script>
+"use strict";
+var ITEMS = [{"id":"1911","name":"1911","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/1911.svg","n0":0},{"id":"liar","name":"Liar","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/liar.svg","n0":1},{"id":"luck_17","name":"Luck 17","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/luck_17.svg","n0":2},{"id":"model_500","name":"Model 500","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/model_500.svg","n0":3},{"id":"s30","name":"S30","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/s30.svg","n0":4},{"id":"snow_eagle","name":"Snow Eagle","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/snow_eagle.svg","n0":5},{"id":"amethyst_eagle","name":"Amethyst Eagle","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/amethyst_eagle.svg","n0":6},{"id":"scorpion","name":"Scorpion","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/scorpion.svg","n0":7},{"id":"usb","name":"USB","type":"weapon","kind":"pistol","size":[3,2],"img":"weapon/usb.svg","n0":8},{"id":"pancake_hammerjack","name":"Pancake Hammerjack","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/pancake_hammerjack.svg","n0":9},{"id":"mp8","name":"MP8","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/mp8.svg","n0":10},{"id":"ak_24_7","name":"AK 24/7","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/ak_24_7.svg","n0":11},{"id":"m41","name":"M41","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/m41.svg","n0":12},{"id":"m5a2","name":"M5A2","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/m5a2.svg","n0":13},{"id":"nts244","name":"NTs244","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/nts244.svg","n0":14},{"id":"umb","name":"UMB","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/umb.svg","n0":15},{"id":"psk1","name":"PSK1","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/psk1.svg","n0":16},{"id":"bz_skorpid","name":"BZ Skorpid","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/bz_skorpid.svg","n0":17},{"id":"wingchester_1887","name":"Wingchester 1887","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/wingchester_1887.svg","n0":18},{"id":"kpb_b_92","name":"KPB B-92","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/kpb_b_92.svg","n0":19},{"id":"bushwhacker_azr","name":"Bushwhacker AZR","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/bushwhacker_azr.svg","n0":20},{"id":"m17","name":"M17","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/m17.svg","n0":21},{"id":"dragon_svd","name":"Dragon SVD","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/dragon_svd.svg","n0":22},{"id":"sawn_off_shotgun","name":"Sawn-off shotgun","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/sawn_off_shotgun.svg","n0":23},{"id":"mosid_nougat","name":"Mosid-Nougat","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/mosid_nougat.svg","n0":24},{"id":"dti_viktor","name":"DTI Viktor","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/dti_viktor.svg","n0":25},{"id":"satyr_gau","name":"Satyr GAU","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/satyr_gau.svg","n0":26},{"id":"bobby_gun","name":"Bobby Gun","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/bobby_gun.svg","n0":27},{"id":"capo_vitos_shotgun","name":"Capo Vito's shotgun","type":"weapon","kind":"shotgun","size":[4,2],"img":"weapon/capo_vitos_shotgun.svg","n0":28},{"id":"greening_a_5","name":"Greening A-5","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/greening_a_5.svg","n0":29},{"id":"r780","name":"R780","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/r780.svg","n0":30},{"id":"redemption_rsas","name":"Redemption RSAS","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/redemption_rsas.svg","n0":31},{"id":"rpg_94","name":"RPG-94","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/rpg_94.svg","n0":32},{"id":"m70","name":"M70","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/m70.svg","n0":33},{"id":"dcr_2","name":"DCR 2","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/dcr_2.svg","n0":34},{"id":"trevor_dar_22","name":"Trevor DAR-22","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/trevor_dar_22.svg","n0":35},{"id":"the_butchers_machine_gun","name":"The Butcher's Machine Gun","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/the_butchers_machine_gun.svg","n0":36},{"id":"fun_12","name":"Fun-12","type":"weapon","kind":"shotgun","size":[5,3],"img":"weapon/fun_12.svg","n0":37},{"id":"eddy_frosts_m70","name":"Eddy Frost's M70","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/eddy_frosts_m70.svg","n0":38},{"id":"mp55","name":"MP55","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/mp55.svg","n0":39},{"id":"jahs_peacemaker","name":"USB","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/jahs_peacemaker.svg","n0":40},{"id":"g63","name":"G63","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/g63.svg","n0":41},{"id":"mini_r780","name":"Mini R780","type":"weapon","kind":"shotgun","size":[4,2],"img":"weapon/mini_r780.svg","n0":42},{"id":"ozzy","name":"Ozzy","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/ozzy.svg","n0":43},{"id":"waldo_mp","name":"Waldo MP","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/waldo_mp.svg","n0":44},{"id":"fm_p80","name":"FM P80","type":"weapon","kind":"submachine","size":[3,2],"img":"weapon/fm_p80.svg","n0":45},{"id":"brad_m83","name":"Brad M83","type":"weapon","kind":"sniper","size":[5,3],"img":"weapon/brad_m83.svg","n0":46},{"id":"farmas","name":"Farmas","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/farmas.svg","n0":47},{"id":"zog_660","name":"ZOG 660","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/zog_660.svg","n0":48},{"id":"f9000","name":"F9000","type":"weapon","kind":"rifle","size":[5,3],"img":"weapon/f9000.svg","n0":49},{"id":"big_boss_shotgun","name":"Big Boss' Shotgun","type":"weapon","kind":"shotgun","size":[4,2],"img":"weapon/big_boss_shotgun.svg","n0":50},{"id":"accuracy_all","name":"Accuracy","type":"skill","size":[4,4],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"skill/accuracy_all.svg","n0":51},{"id":"accuracy_pistol","name":"Accuracy","type":"skill","size":[2,2],"weaponKind":["pistol"],"img":"skill/accuracy.svg","icon":{"img":"skill/accuracy_pistol.svg","x":2.225,"y":-0.9},"n0":52},{"id":"accuracy_submachine","name":"Accuracy","type":"skill","size":[2,2],"weaponKind":["submachine"],"img":"skill/accuracy.svg","icon":{"img":"skill/accuracy_submachine.svg","x":1.9,"y":0.3},"n0":53},{"id":"accuracy_shotgun","name":"Accuracy","type":"skill","size":[3,3],"weaponKind":["shotgun"],"img":"skill/accuracy.svg","icon":{"img":"skill/accuracy_shotgun.svg","x":3.375,"y":1.825},"n0":54},{"id":"accuracy_rifle","name":"Accuracy","type":"skill","size":[3,3],"weaponKind":["rifle"],"img":"skill/accuracy.svg","icon":{"img":"skill/accuracy_rifle.svg","x":5.4,"y":-0.275},"n0":55},{"id":"accuracy_sniper","name":"Accuracy","type":"skill","size":[3,3],"weaponKind":["sniper"],"img":"skill/accuracy.svg","icon":{"img":"skill/accuracy_sniper.svg","x":0.7,"y":0.4},"n0":56},{"id":"specialization_pistol","name":"Specialization","type":"skill","size":[4,4],"weaponKind":["pistol"],"img":"skill/specialization.svg","icon":{"img":"skill/specialization_pistol.svg","x":-1.15,"y":-0.4},"n0":57},{"id":"specialization_submachine","name":"Specialization","type":"skill","size":[4,4],"weaponKind":["submachine"],"img":"skill/specialization.svg","icon":{"img":"skill/specialization_submachine.svg","x":-2.775,"y":-1.375},"n0":58},{"id":"specialization_shotgun","name":"Specialization","type":"skill","size":[4,4],"weaponKind":["shotgun"],"img":"skill/specialization.svg","icon":{"img":"skill/specialization_shotgun.svg","x":2.1,"y":-0.25},"n0":59},{"id":"specialization_rifle","name":"Specialization","type":"skill","size":[4,4],"weaponKind":["rifle"],"img":"skill/specialization.svg","icon":{"img":"skill/specialization_rifle.svg","x":0.85,"y":-2.8},"n0":60},{"id":"specialization_sniper","name":"Specialization","type":"skill","size":[4,4],"weaponKind":["sniper"],"img":"skill/specialization.svg","icon":{"img":"skill/specialization_sniper.svg","x":-0.65,"y":-3.6},"n0":61},{"id":"vigilance","name":"Vigilance","type":"skill","size":[3,3],"img":"skill/blue.svg","icon":{"img":"skill/vigilance.svg","x":3.375,"y":-1.025},"n0":62},{"id":"camouflage","name":"Camouflage","type":"skill","size":[3,3],"img":"skill/blue.svg","icon":{"img":"skill/camouflage.svg","x":2.05,"y":0.05},"n0":63},{"id":"penetrating_power","name":"Penetrating power","type":"skill","size":[3,3],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"skill/red.svg","icon":{"img":"skill/penetrating_power.svg","x":1.725,"y":-4.45},"n0":64},{"id":"rapid_fire","name":"Rapid fire","type":"skill","size":[3,3],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"skill/red.svg","icon":{"img":"skill/rapid_fire.svg","x":1.6,"y":-1},"n0":65},{"id":"fast_reaction","name":"Fast reaction","type":"skill","size":[3,3],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"skill/red.svg","icon":{"img":"skill/fast_reaction.svg","x":1.325,"y":-0.475},"n0":66},{"id":"medic","name":"Medic!","type":"skill","size":[3,3],"img":"skill/blue.svg","icon":{"img":"skill/medic.svg","x":-0.125,"y":-1.325},"n0":67},{"id":"riot_shield","name":"Riot shield","type":"accessory","size":[3,2],"img":"accessory/riot_shield.svg","n0":68},{"id":"holo_sight","name":"Holographic visor","type":"accessory","size":[2,3],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"accessory/holo_sight.svg","n0":69},{"id":"laser_sight","name":"Laser sight","type":"accessory","size":[2,3],"weaponKind":["pistol","submachine","shotgun"],"img":"accessory/laser_sight.svg","n0":70},{"id":"bulletproof_vest","name":"Bulletproof vest","type":"accessory","size":[3,4],"img":"accessory/bulletproof_vest.svg","n0":71},{"id":"camouflage_suit","name":"Camouflage suit","type":"accessory","size":[4,3],"img":"accessory/camouflage_suit.svg","n0":72},{"id":"tactical_telescopic_sight","name":"Tactical telescopic sight","type":"accessory","size":[4,2],"weaponKind":["rifle","sniper"],"img":"accessory/tactical_telescopic_sight.svg","n0":73},{"id":"heartbeat_sensor","name":"Heartbeat sensor","type":"accessory","size":[3,3],"img":"accessory/heartbeat_sensor.svg","n0":74},{"id":"thermal_telescopic_sight","name":"Thermal imaging telescopic sight","type":"accessory","size":[4,2],"weaponKind":["pistol","submachine","shotgun","rifle","sniper"],"img":"accessory/thermal_telescopic_sight.svg","n0":75},{"id":"full_metal_jacket_small","name":"Full metal jacket bullet (small caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["pistol","submachine"],"img":"consumable/full_metal_jacket_small_1.svg","imgGold":"consumable/full_metal_jacket_small_2.svg","ammoKind":"full_metal_jacket","target":"self","n0":76},{"id":"full_metal_jacket_shotgun","name":"Full metal jacket bullet (shotgun)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["shotgun"],"img":"consumable/full_metal_jacket_shotgun_1.svg","imgGold":"consumable/full_metal_jacket_shotgun_2.svg","ammoKind":"full_metal_jacket","target":"self","n0":77},{"id":"full_metal_jacket_large","name":"Full metal jacket bullet (large caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["rifle","sniper"],"img":"consumable/full_metal_jacket_large_1.svg","imgGold":"consumable/full_metal_jacket_large_2.svg","ammoKind":"full_metal_jacket","target":"self","n0":78},{"id":"soft_nosed_bullet_small","name":"Soft nosed bullet (small caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["pistol","submachine"],"img":"consumable/soft_nosed_bullet_small_1.svg","imgGold":"consumable/soft_nosed_bullet_small_2.svg","ammoKind":"soft_nosed_bullet","target":"self","n0":79},{"id":"soft_nosed_bullet_shotgun","name":"Soft nosed bullet (shotgun)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["shotgun"],"img":"consumable/soft_nosed_bullet_shotgun_1.svg","imgGold":"consumable/soft_nosed_bullet_shotgun_2.svg","ammoKind":"soft_nosed_bullet","target":"self","n0":80},{"id":"soft_nosed_bullet_large","name":"Soft nosed bullet (large caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["rifle","sniper"],"img":"consumable/soft_nosed_bullet_large_1.svg","imgGold":"consumable/soft_nosed_bullet_large_2.svg","ammoKind":"soft_nosed_bullet","target":"self","n0":81},{"id":"tracer_ammunition_small","name":"Tracer ammunition (small caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["pistol","submachine"],"img":"consumable/tracer_ammunition_small_1.svg","imgGold":"consumable/tracer_ammunition_small_2.svg","ammoKind":"tracer_ammunition","target":"self","n0":82},{"id":"tracer_ammunition_shotgun","name":"Tracer ammunition (shotgun)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["shotgun"],"img":"consumable/tracer_ammunition_shotgun_1.svg","imgGold":"consumable/tracer_ammunition_shotgun_2.svg","ammoKind":"tracer_ammunition","target":"self","n0":83},{"id":"tracer_ammunition_large","name":"Tracer ammunition (large caliber)","type":"consumable","kind":"ammo","size":[3,2],"weaponKind":["rifle","sniper"],"img":"consumable/tracer_ammunition_large_1.svg","imgGold":"consumable/tracer_ammunition_large_2.svg","ammoKind":"tracer_ammunition","target":"self","n0":84},{"id":"tnt","name":"TNT","type":"consumable","size":[2,2],"img":"consumable/tnt.svg","imgGold":"consumable/dynamite.svg","imgLegendary":"consumable/dynamite_xxl.svg","nameGold":"Dynamite","nameLegendary":"Dynamite XXL","target":"enemy","n0":85},{"id":"smoke_grenade","name":"Smoke Grenade","type":"consumable","size":[3,2],"img":"consumable/smoke_grenade_1.svg","imgGold":"consumable/smoke_grenade_2.svg","target":"enemy","n0":86},{"id":"flashbang","name":"Flashbang","type":"consumable","size":[3,2],"img":"consumable/flashbang_1.svg","imgGold":"consumable/flashbang_2.svg","target":"enemy","n0":87},{"id":"wound_dressing","name":"Wound Dressing","type":"consumable","size":[3,2],"img":"consumable/wound_dressing_1.svg","imgGold":"consumable/wound_dressing_2.svg","target":"self","n0":88},{"id":"first_aid_kit","name":"First aid kit","type":"consumable","size":[2,3],"img":"consumable/first_aid_kit_1.svg","imgGold":"consumable/first_aid_kit_2.svg","target":"self","n0":89},{"id":"blood_bag","name":"Blood bag","type":"consumable","size":[2,3],"img":"consumable/blood_bag_1.svg","imgGold":"consumable/blood_bag_2.svg","target":"self","n0":90},{"id":"headache_pill","name":"Headache pill","type":"consumable","size":[2,2],"img":"consumable/headache_pill_1.svg","imgGold":"consumable/headache_pill_2.svg","target":"self","n0":91},{"id":"adrenalin","name":"Adrenalin","type":"consumable","size":[3,2],"img":"consumable/adrenalin_1.svg","imgGold":"consumable/adrenalin_2.svg","target":"self","n0":92},{"id":"defibrillator","name":"Defibrillator","type":"consumable","size":[2,3],"img":"consumable/defibrillator_1.svg","imgGold":"consumable/defibrillator_2.svg","target":"self","n0":93},{"id":"throwing_knife","name":"Throwing knife","type":"consumable","size":[2,2],"img":"consumable/throwing_knife_1.svg","imgGold":"consumable/throwing_knife_2.svg","target":"enemy","n0":94}];
+var IMG = "https://mafiareborn.com/assets/img/item/";
+// ---- the game's rules (copied from the game) ----
+var SIZES = [[5,4],[6,4],[6,5],[7,5],[8,5],[8,6],[9,6],[10,6],[10,7],[11,7],[12,7],[12,8]];
+var FREE_AT = [4,7,11,16,22,29,37,46,56,67,79]; // expansion n+1 is free at this level, or 750 gold from 4 levels earlier
+var COLOR = { weapon: "#ff7900", consumable: "#fdc539", skill: "#62b2cd", accessory: "#98ac78" };
+var TIERS = ["cash","gold1","gold2","gold3","epic1","epic2","legendary","unique"];
+var TIER_NAME = { cash: "Normal", gold1: "Gold 1", gold2: "Gold 2", gold3: "Gold 3", epic1: "Epic 1", epic2: "Epic 2", legendary: "Legendary", unique: "Unique" };
+var TIER_GLOW = { epic1: "#ea5244", epic2: "#ea5244", legendary: "#9c35f9", unique: "#49beec" };
+var TIER_SHORT = { cash: "c", gold1: "g1", gold2: "g2", gold3: "g3", epic1: "e1", epic2: "e2", legendary: "l", unique: "u" };
+var KIND = { pistol: "Pistol", submachine: "SMG", shotgun: "Shotgun", rifle: "Rifle", sniper: "Sniper" };
+var WHY = { better: "Better item already activated", required: "Equip a compatible weapon to activate this item", incompatible: "Equipped weapon is not compatible" };
+var KORDER = ["pistol", "submachine", "shotgun", "rifle", "sniper"];
+ITEMS.sort(function (a, b) { return (a.type === "weapon" && b.type === "weapon") ? KORDER.indexOf(a.kind) - KORDER.indexOf(b.kind) || a.n0 - b.n0 : a.n0 - b.n0; });
+var BY = {}; ITEMS.forEach(function (d, i) { d.n = i; BY[d.id] = d; });
+
+function tierRank(t) { return TIERS.indexOf(t) + 1; }
+function bestTier(list) { return list.reduce(function (a, p) { return a ? (tierRank(p.tier) > tierRank(a.tier) ? p : a) : p; }, null); }
+// The game activates the weapon with the best average damage × accuracy; here: highest rarity, then the top-left one.
+function activeWeapon(list) {
+  var best = null;
+  list.forEach(function (p) {
+    if (BY[p.id].type !== "weapon") { return; }
+    if (!best || tierRank(p.tier) > tierRank(best.tier) || (tierRank(p.tier) === tierRank(best.tier) && p.x * 100 + p.y < best.x * 100 + best.y)) { best = p; }
+  });
+  return best;
+}
+function reason(p, list) {
+  var d = BY[p.id], w = activeWeapon(list);
+  if (d.type === "weapon") { return p === w ? null : "better"; }
+  if ((d.type === "skill" || d.type === "accessory" || d.kind === "ammo") && d.weaponKind) {
+    if (!w) { return "required"; }
+    var wk = BY[w.id].kind;
+    if (d.weaponKind.indexOf(wk) < 0) { return "incompatible"; }
+    if (d.kind === "ammo") {
+      var fit = list.filter(function (q) { var e = BY[q.id]; return e.kind === "ammo" && e.weaponKind.indexOf(wk) >= 0; });
+      var good = fit.filter(function (q) { return BY[q.id].ammoKind !== "full_metal_jacket"; });
+      return bestTier(good.length ? good : fit) === p ? null : "better";
+    }
+  }
+  return bestTier(list.filter(function (q) { return q.id === p.id; })) === p ? null : "better";
+}
+function nameOf(d, tier) { return tier === "legendary" && d.nameLegendary ? d.nameLegendary : tier !== "cash" && d.nameGold ? d.nameGold : d.name; }
+function srcOf(d, tier) { return IMG + (tier === "legendary" && d.type === "consumable" && d.imgLegendary ? d.imgLegendary : tier === "gold2" && d.imgGold2 ? d.imgGold2 : tier !== "cash" && d.imgGold ? d.imgGold : d.img); }
+function rgba(hex, a) { var n = parseInt(hex.slice(1), 16); return "rgba(" + (n >> 16) + "," + (n >> 8 & 255) + "," + (n & 255) + "," + a + ")"; }
+
+// ---- item pictures: the base picture, plus a skill's icon centred on its badge, with the rarity outline ----
+var dims = {};
+function size(url) {
+  if (!dims[url]) { dims[url] = new Promise(function (ok) { var im = new Image(); im.onload = function () { ok({ w: im.naturalWidth || 100, h: im.naturalHeight || 60 }); }; im.onerror = function () { ok({ w: 100, h: 60 }); }; im.src = url; }); }
+  return dims[url];
+}
+var NS = "http://www.w3.org/2000/svg";
+function art(d, tier) {
+  var box = document.createElement("span"), svg = document.createElementNS(NS, "svg"), base = srcOf(d, tier), icon = d.type === "skill" && d.icon ? d.icon : null;
+  box.className = "art"; svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); svg.setAttribute("aria-hidden", "true"); box.appendChild(svg);
+  var glow = TIER_GLOW[tier], f = [];
+  if (glow) { f.push("drop-shadow(0 0 1px #fff3e6)", "drop-shadow(0 0 1px #fff3e6)", "drop-shadow(0 0 4px " + glow + ")", "drop-shadow(0 0 4px " + glow + ")"); }
+  else if (d.type !== "skill") { f.push("drop-shadow(0 0 .7px #000)"); }
+  if (f.length) { svg.style.filter = f.join(" "); }
+  Promise.all([size(base), icon ? size(IMG + icon.img) : null]).then(function (r) {
+    var b = r[0], layers = [[base, 0, 0, b.w, b.h]], W = b.w, H = b.h;
+    if (icon) {
+      var c = r[1], x = (b.w - c.w) / 2 + icon.x, y = (b.h - c.h) / 2 + icon.y, ox = Math.min(0, x), oy = Math.min(0, y);
+      W = Math.max(b.w, x + c.w) - ox; H = Math.max(b.h, y + c.h) - oy;
+      layers = [[base, -ox, -oy, b.w, b.h], [IMG + icon.img, x - ox, y - oy, c.w, c.h]];
+    }
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    layers.forEach(function (l) { var im = document.createElementNS(NS, "image"); im.setAttribute("href", l[0]); im.setAttribute("x", l[1]); im.setAttribute("y", l[2]); im.setAttribute("width", l[3]); im.setAttribute("height", l[4]); svg.appendChild(im); });
+  });
+  return box;
+}
+
+// ---- state: 4 loadouts, each {g: expansions, items: [{id, tier, x, y}]} ----
+var KEY = "mr-loadouts-v1", state = { slot: 0, slots: [], tier: "cash", type: "weapon", kind: "", q: "", sel: null };
+function blank(g) { return { g: g == null ? 6 : g, items: [] }; }
+function load() {
+  try { var s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && Array.isArray(s.slots)) { state.slots = s.slots; state.slot = s.slot || 0; state.tier = s.tier || "cash"; } } catch (e) { /* storage off: fine */ }
+  for (var i = 0; i < 4; i++) { state.slots[i] = clean(state.slots[i]); }
+}
+function clean(l) {
+  if (!l || typeof l !== "object") { return blank(); }
+  var g = Math.max(0, Math.min(11, +l.g || 0)), out = blank(g), sz = SIZES[g];
+  (Array.isArray(l.items) ? l.items : []).forEach(function (p) {
+    var d = p && BY[p.id];
+    if (d && TIERS.indexOf(p.tier) >= 0 && fits(out.items, d, +p.x, +p.y, sz, null)) { out.items.push({ id: p.id, tier: p.tier, x: +p.x, y: +p.y }); }
+  });
+  return out;
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ slot: state.slot, slots: state.slots, tier: state.tier })); } catch (e) { /* fine */ } }
+function cur() { return state.slots[state.slot]; }
+function fits(list, d, x, y, sz, skip) {
+  if (!(x >= 0 && y >= 0 && x + d.size[0] <= sz[0] && y + d.size[1] <= sz[1])) { return false; }
+  return !list.some(function (p) { if (p === skip) { return false; } var e = BY[p.id]; return x < p.x + e.size[0] && p.x < x + d.size[0] && y < p.y + e.size[1] && p.y < y + d.size[1]; });
+}
+function firstFree(list, d, sz) {
+  for (var y = 0; y <= sz[1] - d.size[1]; y++) { for (var x = 0; x <= sz[0] - d.size[0]; x++) { if (fits(list, d, x, y, sz, null)) { return { x: x, y: y }; } } }
+  return null;
+}
+
+// ---- grid ----
+var grid = document.getElementById("grid"), cells = [];
+function pct(v, total) { return (v / total * 100) + "%"; }
+for (var cy = 0; cy < 8; cy++) { for (var cx = 0; cx < 12; cx++) { var c = document.createElement("div"); c.className = "cell"; c.style.left = pct(cx * 10.5 + .5, 126.5); c.style.top = pct(cy * 10.5 + .5, 84.5); grid.appendChild(c); cells.push(c); } }
+function paintCells(hl) {
+  var l = cur(), sz = SIZES[l.g], nx = SIZES[l.g + 1];
+  cells.forEach(function (c, i) {
+    var x = i % 12, y = Math.floor(i / 12), on = x < sz[0] && y < sz[1], next = !on && nx && x < nx[0] && y < nx[1];
+    var cls = "cell" + (on ? " on" : next ? " next" : "");
+    if (hl && x >= hl.x && x < hl.x + hl.w && y >= hl.y && y < hl.y + hl.h) { cls += hl.ok ? " ok" : " bad"; }
+    c.className = cls;
+  });
+}
+function drawGrid() {
+  var l = cur();
+  Array.prototype.slice.call(grid.querySelectorAll(".tile")).forEach(function (t) { t.remove(); });
+  l.items.forEach(function (p, i) {
+    var d = BY[p.id], why = reason(p, l.items), t = document.createElement("div");
+    t.className = "tile" + (why ? " off" : "") + (state.sel === p ? " sel" : "");
+    t.style.left = pct(p.x * 10.5 + .5, 126.5); t.style.top = pct(p.y * 10.5 + .5, 84.5);
+    t.style.width = pct(d.size[0] * 10.5 - .5, 126.5); t.style.height = pct(d.size[1] * 10.5 - .5, 84.5);
+    t.style.background = rgba(COLOR[d.type], .8);
+    t.tabIndex = 0; t.setAttribute("role", "button");
+    t.setAttribute("aria-label", nameOf(d, p.tier) + ", " + TIER_NAME[p.tier] + (why ? ", inactive: " + WHY[why] : ""));
+    t.title = nameOf(d, p.tier) + " (" + TIER_NAME[p.tier] + ")" + (why ? "\n" + WHY[why] : "");
+    t.appendChild(art(d, p.tier)); t.dataset.i = i;
+    t.addEventListener("pointerdown", function (e) { startDrag(e, d, p.tier, p, t); });
+    t.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); }
+      else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(p); }
+    });
+    grid.appendChild(t);
+  });
+  paintCells(null);
+}
+
+// ---- dragging (from the list or within the grid) ----
+var drag = null;
+function cellAt(e) {
+  var r = grid.getBoundingClientRect(), u = r.width / 126.5;
+  return { fx: (e.clientX - r.left) / u / 10.5, fy: (e.clientY - r.top) / u / 10.5, inside: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom, u: u };
+}
+function startDrag(e, d, tier, placed, el) {
+  if (e.button !== undefined && e.button !== 0) { return; }
+  var gx = 0, gy = 0;
+  if (placed) { var c = cellAt(e); gx = c.fx - placed.x; gy = c.fy - placed.y; } else { gx = d.size[0] / 2; gy = d.size[1] / 2; }
+  drag = { d: d, tier: tier, placed: placed, el: el, sx: e.clientX, sy: e.clientY, gx: gx, gy: gy, moved: false, ghost: null, pid: e.pointerId };
+  try { (el || e.currentTarget).setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+  e.preventDefault();
+}
+function target(e, dr) {
+  var c = cellAt(e), l = cur();
+  if (!c.inside) { return { c: c, x: null }; }
+  var x = Math.round(c.fx - dr.gx), y = Math.round(c.fy - dr.gy);
+  return { c: c, x: x, y: y, ok: fits(l.items, dr.d, x, y, SIZES[l.g], dr.placed) };
+}
+document.addEventListener("pointermove", function (e) {
+  if (!drag || e.pointerId !== drag.pid) { return; }
+  if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 6) { return; }
+  if (!drag.moved) {
+    drag.moved = true;
+    var g = document.createElement("div"), u = cellAt(e).u;
+    g.className = "ghost"; g.style.width = (drag.d.size[0] * 10.5 - .5) * u + "px"; g.style.height = (drag.d.size[1] * 10.5 - .5) * u + "px";
+    g.style.background = rgba(COLOR[drag.d.type], .8); g.appendChild(art(drag.d, drag.tier)); document.body.appendChild(g); drag.ghost = g;
+    if (drag.placed && drag.el) { drag.el.classList.add("drag"); }
+  }
+  var u2 = cellAt(e).u;
+  drag.ghost.style.left = (e.clientX - drag.gx * 10.5 * u2) + "px"; drag.ghost.style.top = (e.clientY - drag.gy * 10.5 * u2) + "px";
+  var t = target(e, drag);
+  paintCells(t.x === null ? null : { x: t.x, y: t.y, w: drag.d.size[0], h: drag.d.size[1], ok: t.ok });
+});
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.pid) { return; }
+  var dr = drag; drag = null;
+  if (dr.ghost) { dr.ghost.remove(); }
+  if (dr.el) { dr.el.classList.remove("drag"); }
+  var l = cur();
+  if (!dr.moved) { if (dr.placed) { select(dr.placed); } else if (!cancel) { addFree(dr.d); } paintCells(null); return; }
+  if (cancel) { paintCells(null); return; }
+  var t = target(e, dr);
+  if (t.x === null) { if (dr.placed) { remove(dr.placed); } else { paintCells(null); } return; }
+  if (!t.ok) { say("It doesn't fit there."); paintCells(null); return; }
+  if (dr.placed) { dr.placed.x = t.x; dr.placed.y = t.y; state.sel = dr.placed; }
+  else { var p = { id: dr.d.id, tier: dr.tier, x: t.x, y: t.y }; l.items.push(p); state.sel = p; }
+  changed();
+}
+document.addEventListener("pointerup", function (e) { endDrag(e, false); });
+document.addEventListener("pointercancel", function (e) { endDrag(e, true); });
+
+function addFree(d) {
+  var l = cur(), at = firstFree(l.items, d, SIZES[l.g]);
+  if (!at) { say("No free " + d.size[0] + "×" + d.size[1] + " space left for " + d.name + "."); return; }
+  var p = { id: d.id, tier: state.tier, x: at.x, y: at.y }; l.items.push(p); state.sel = p; changed();
+}
+function remove(p) { var l = cur(), i = l.items.indexOf(p); if (i >= 0) { l.items.splice(i, 1); } if (state.sel === p) { state.sel = null; } changed(); }
+function select(p) { state.sel = state.sel === p ? null : p; drawGrid(); drawSel(); }
+function changed() { save(); drawGrid(); drawSel(); drawSum(); writeHash(); }
+
+// ---- selected item and summary ----
+function drawSel() {
+  var box = document.getElementById("sel"), p = state.sel, l = cur();
+  box.replaceChildren();
+  if (!p || l.items.indexOf(p) < 0) { state.sel = null; box.appendChild(Object.assign(document.createElement("span"), { className: "hint", textContent: "Tap an item on the grid to see if it's active, change its rarity or remove it." })); return; }
+  var d = BY[p.id], why = reason(p, l.items), th = document.createElement("div"), txt = document.createElement("div");
+  th.className = "thumb"; th.style.background = why ? "#a3a3a3df" : rgba(COLOR[d.type], .8); th.appendChild(art(d, p.tier));
+  txt.append(Object.assign(document.createElement("div"), { className: "name", textContent: nameOf(d, p.tier) }),
+    Object.assign(document.createElement("div"), { className: why ? "why" : "ok", textContent: why ? WHY[why] : "Active" + (d.weaponKind && d.type !== "weapon" ? " · for " + d.weaponKind.map(function (k) { return KIND[k]; }).join(", ") : d.type === "weapon" ? " · " + KIND[d.kind] : "") }));
+  var sel = document.createElement("select"); sel.setAttribute("aria-label", "Rarity");
+  TIERS.forEach(function (t) { sel.appendChild(new Option(TIER_NAME[t], t, false, t === p.tier)); });
+  sel.addEventListener("change", function () { p.tier = sel.value; changed(); });
+  var rm = Object.assign(document.createElement("button"), { className: "btn gray", type: "button", textContent: "Remove" });
+  rm.addEventListener("click", function () { remove(p); });
+  box.append(th, txt, sel, rm);
+}
+function drawSum() {
+  var l = cur(), sz = SIZES[l.g], used = 0, off = [], w = activeWeapon(l.items), box = document.getElementById("sum");
+  l.items.forEach(function (p) { var d = BY[p.id]; used += d.size[0] * d.size[1]; if (reason(p, l.items)) { off.push(nameOf(d, p.tier)); } });
+  box.replaceChildren();
+  var add = function (label, value, cls) { var s = document.createElement("span"); s.append(label + " "); var b = document.createElement("b"); b.textContent = value; if (cls) { b.className = cls; } s.appendChild(b); box.appendChild(s); };
+  add("Free:", (sz[0] * sz[1] - used) + " of " + sz[0] * sz[1] + " slots");
+  add("Weapon:", w ? nameOf(BY[w.id], w.tier) + " (" + KIND[BY[w.id].kind] + ")" : "none");
+  if (off.length) { add("Inactive:", off.join(", "), "inactive"); }
+}
+
+// ---- grid size, rarity, loadout slots ----
+var sizeSel = document.getElementById("size"), tierSel = document.getElementById("tier");
+SIZES.forEach(function (s, i) {
+  var t = i === 0 ? "start" : "level " + FREE_AT[i - 1] + " (or " + Math.max(1, FREE_AT[i - 1] - 4) + " + 750 gold)";
+  var o = new Option(s[0] + "×" + s[1] + " · " + t, i);
+  o.title = i === 0 ? "The grid you start with" : "Expansion " + i + ": free at level " + FREE_AT[i - 1] + ", or buy it for 750 gold from level " + Math.max(1, FREE_AT[i - 1] - 4);
+  sizeSel.appendChild(o);
+});
+TIERS.forEach(function (t) { tierSel.appendChild(new Option(TIER_NAME[t], t)); });
+sizeSel.addEventListener("change", function () {
+  var l = cur(), g = +sizeSel.value, sz = SIZES[g], out = l.items.filter(function (p) { var d = BY[p.id]; return p.x + d.size[0] > sz[0] || p.y + d.size[1] > sz[1]; });
+  if (out.length && !confirm(out.length + " item(s) don't fit the smaller grid and will be taken out. Go on?")) { sizeSel.value = l.g; return; }
+  l.g = g; l.items = l.items.filter(function (p) { return out.indexOf(p) < 0; }); changed();
+});
+tierSel.addEventListener("change", function () { state.tier = tierSel.value; save(); drawPicker(); });
+function drawSlots() {
+  var box = document.getElementById("slots"); box.replaceChildren();
+  for (var i = 0; i < 4; i++) {
+    (function (i) {
+      var b = Object.assign(document.createElement("button"), { type: "button", textContent: i + 1, title: "Loadout " + (i + 1) });
+      b.setAttribute("aria-pressed", String(i === state.slot)); b.setAttribute("aria-label", "Loadout " + (i + 1));
+      b.addEventListener("click", function () { state.slot = i; state.sel = null; save(); all(); });
+      box.appendChild(b);
+    })(i);
+  }
+}
+
+// ---- item list ----
+var TYPES = [["weapon", "Weapons"], ["skill", "Skills"], ["accessory", "Accessories"], ["ammo", "Ammo"], ["consumable", "Consumables"]];
+function group(d) { return d.kind === "ammo" ? "ammo" : d.type; }
+function drawTypes() {
+  var box = document.getElementById("types"); box.replaceChildren();
+  TYPES.forEach(function (t) {
+    var b = Object.assign(document.createElement("button"), { type: "button", textContent: t[1] });
+    b.setAttribute("aria-pressed", String(state.type === t[0]));
+    b.addEventListener("click", function () { state.type = t[0]; drawTypes(); drawPicker(); });
+    box.appendChild(b);
+  });
+  var kb = document.getElementById("kinds"); kb.replaceChildren();
+  [["", "All"]].concat(Object.keys(KIND).map(function (k) { return [k, KIND[k]]; })).forEach(function (k) {
+    var b = Object.assign(document.createElement("button"), { type: "button", textContent: k[1], title: k[0] ? "Only items for a " + k[1] : "Every item" });
+    b.setAttribute("aria-pressed", String(state.kind === k[0]));
+    b.addEventListener("click", function () { state.kind = k[0]; drawTypes(); drawPicker(); });
+    kb.appendChild(b);
+  });
+  kb.hidden = state.type === "consumable";
+}
+function drawPicker() {
+  var box = document.getElementById("picker"), q = state.q.trim().toLowerCase();
+  var list = ITEMS.filter(function (d) {
+    if (q) { if ((d.name + " " + (d.nameGold || "") + " " + (d.nameLegendary || "")).toLowerCase().indexOf(q) < 0) { return false; } }
+    else if (group(d) !== state.type) { return false; }
+    if (state.kind && d.type !== "consumable") { return d.type === "weapon" ? d.kind === state.kind : d.kind === "ammo" || d.weaponKind ? (d.weaponKind || []).indexOf(state.kind) >= 0 : true; }
+    return true;
+  });
+  box.replaceChildren();
+  if (!list.length) { box.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "Nothing matches." })); return; }
+  list.forEach(function (d) {
+    var b = document.createElement("button"), pic = document.createElement("div");
+    b.type = "button"; b.className = "card"; b.title = nameOf(d, state.tier) + " · " + d.size[0] + "×" + d.size[1] + " · drag onto the grid, or tap to add";
+    pic.className = "pic"; pic.style.background = rgba(COLOR[d.type], .8); pic.appendChild(art(d, state.tier));
+    var meta = d.size[0] + "×" + d.size[1] + " · " + (d.type === "weapon" ? KIND[d.kind] : d.weaponKind ? (d.weaponKind.length === 5 ? "all weapons" : d.weaponKind.map(function (k) { return KIND[k]; }).join(", ")) : d.type === "consumable" ? (d.target === "enemy" ? "thrown" : "self") : "any weapon");
+    b.append(pic, Object.assign(document.createElement("div"), { className: "nm", textContent: nameOf(d, state.tier) }), Object.assign(document.createElement("div"), { className: "meta", textContent: meta }));
+    b.addEventListener("pointerdown", function (e) { if (e.pointerType === "mouse" || e.pointerType === "pen") { startDrag(e, d, state.tier, null, null); } });
+    b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); addFree(d); } });
+    // Touch: a tap adds it; a press-and-move drags it.
+    b.addEventListener("pointerdown", function (e) { if (e.pointerType === "touch") { startDrag(e, d, state.tier, null, null); } });
+    box.appendChild(b);
+  });
+}
+document.getElementById("q").addEventListener("input", function (e) { state.q = e.target.value; drawPicker(); });
+
+// ---- sharing ----
+function toHash() {
+  var l = cur();
+  return "g=" + l.g + "&i=" + l.items.map(function (p) { return BY[p.id].n.toString(36) + "." + TIER_SHORT[p.tier] + "." + p.x + p.y; }).join(",");
+}
+function writeHash() { try { history.replaceState(null, "", "#" + toHash()); } catch (e) { /* fine */ } }
+function readHash() {
+  var m = /^#g=(\d+)&i=([\w.,]*)$/.exec(location.hash);
+  if (!m) { return null; }
+  var back = {}; Object.keys(TIER_SHORT).forEach(function (t) { back[TIER_SHORT[t]] = t; });
+  return clean({ g: +m[1], items: m[2] ? m[2].split(",").map(function (s) { var a = s.split("."), d = ITEMS[parseInt(a[0], 36)]; return d && a[2] && a[2].length === 2 ? { id: d.id, tier: back[a[1]], x: +a[2][0], y: +a[2][1] } : null; }) : [] });
+}
+function say(t) { var s = document.getElementById("status"); s.textContent = t; clearTimeout(say.t); say.t = setTimeout(function () { s.textContent = ""; }, 4000); }
+document.getElementById("share").addEventListener("click", function () {
+  var url = location.href.split("#")[0] + "#" + toHash();
+  var ok = function () { say("Link copied."); };
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(ok, function () { prompt("Copy this link:", url); }); } else { prompt("Copy this link:", url); }
+});
+document.getElementById("clear").addEventListener("click", function () { if (cur().items.length && confirm("Take every item out of loadout " + (state.slot + 1) + "?")) { cur().items = []; state.sel = null; changed(); } });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && state.sel) { state.sel = null; drawGrid(); drawSel(); } });
+
+function all() { sizeSel.value = cur().g; tierSel.value = state.tier; drawSlots(); drawGrid(); drawSel(); drawSum(); writeHash(); }
+load();
+var shared = readHash();
+if (shared) {
+  var same = JSON.stringify(shared) === JSON.stringify(cur());
+  if (!same) { var free = state.slots.findIndex(function (l) { return !l.items.length; }); state.slot = free >= 0 ? free : state.slot; state.slots[state.slot] = shared; save(); }
+}
+drawTypes(); drawPicker(); all();
+</script>
+</body>
+</html>
