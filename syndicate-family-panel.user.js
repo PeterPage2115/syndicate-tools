@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.43.3
+// @version      2.43.4
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.3";
+  var VERSION = "2.43.4";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -1499,13 +1499,39 @@ function reporter() {
     dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0)}"
       + "html,body{overflow:hidden!important}"
       + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}" // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}"
-      // The gang war map is drawn 16:9 wide and centred, and the game only lets it scroll as far as a 16:9 screen needs, so in
-      // the narrower docked game its outer left and right edges could never be reached. Fitted to the game's width instead, the
-      // whole map shows, a bit smaller, with empty strips above and below (the map keeps its shape and dragging stays exact).
-      + "body > [data-syn-root] section[aria-label='Gang war campaign']{left:0!important;width:100%!important}";
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}";
     if (w) { unscroll(); }
+    slideGangMap();
   }
+  // The gang war map (zoomed in) is drawn 16:9 wide and centred, and the game only lets it scroll as far as a 16:9 screen needs,
+  // so in the narrower docked game its outer left and right edges could never be reached. The map's camera is the game's
+  // <g data-map-camera transform="translate(x y)">, kept within [-400 + C, -C] (C: the extra width each side, from the viewBox).
+  // While docked, a CSS transform (which wins over the attribute) stretches that range to what the visible part needs: the map
+  // keeps its size, the left/right arrows land on its edges, dragging moves it a bit faster. Zoomed out ("Fit map") is left alone.
+  var mapObs = null;
+  function slideGangMap() {
+    var cam = document.querySelector("body > [data-syn-root] g[data-map-camera]"), root = document.querySelector("body > [data-syn-root]");
+    if (!cam) { return; }
+    var m = /^translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)$/.exec(cam.getAttribute("transform") || ""), svg = cam.ownerSVGElement;
+    var vb = svg && svg.viewBox && svg.viewBox.baseVal, C = vb ? -vb.x : 0, t = "";
+    if (dockNow && m && root && vb && C > 1 && vb.width > 0) {
+      var r = svg.getBoundingClientRect(), rr = root.getBoundingClientRect(), unit = r.width / vb.width;
+      var half = (Math.min(r.right, rr.right) - Math.max(r.left, rr.left)) / 2 / unit; // half the visible width, in map units, around x = 400
+      var lo = -400 + C, hi = -C, x = +m[1];
+      var effHi = Math.min(0, Math.max(hi, 400 - half)), effLo = Math.max(-400, Math.min(lo, half - 800));
+      if (hi > lo && unit > 0 && x >= lo - 0.5 && x <= hi + 0.5) {
+        var ex = effLo + (Math.min(hi, Math.max(lo, x)) - lo) / (hi - lo) * (effHi - effLo);
+        if (Math.abs(ex - x) > 0.5) { t = "translate(" + ex.toFixed(2) + "px, " + m[2] + "px)"; }
+      }
+    }
+    if (cam.style.transform !== t) { cam.style.transform = t; }
+  }
+  function watchGangMap() {
+    if (mapObs || !document.body) { return; }
+    mapObs = new MutationObserver(slideGangMap); // runs right after the game's change, before the screen is drawn: no jump
+    mapObs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["transform", "viewBox"] });
+  }
+  watchGangMap();
   function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }
   window.addEventListener("scroll", unscroll, { passive: true });
   function wouldDock() { return !pos && window.innerWidth - window.innerHeight * STAGE_VH >= DOCK_MIN; }
@@ -1746,7 +1772,7 @@ function reporter() {
     
   }
   var resizeTimer = 0;
-  window.addEventListener("resize", function () { place(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes
+  window.addEventListener("resize", function () { place(); slideGangMap(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes
   setInterval(tick, 3000);
   tick();
 }
