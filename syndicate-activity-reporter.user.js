@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.43.2
+// @version      2.43.3
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.2";
+  var VERSION = "2.43.3";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.43.3": [
+      "Gang war map: while the panel sits beside the game, the whole map now fits the game, so the districts at its far left and right edges can be reached again. It's a bit smaller, with empty strips above and below."
+    ],
     "2.43.2": [
       "While the panel sits beside the game, the game's \"Play on\" and \"Join the Discord\" buttons are hidden: they covered the right edge of the game, like the gang war map's down arrow. The Discord button at the top of the game stays, and closing the panel brings both back."
     ],
@@ -5302,7 +5305,11 @@ function reporter() {
       // stage: its empty middle swallowed clicks there (the member list's arrows) and its buttons covered game parts (the gang war
       // map's down arrow). While docked it's hidden; the HUD keeps its own Discord button, and closing the panel brings it back.
       // Matched by the column's own spot (top right, 1.66vh from the edge), so other fixed parts of the game are left alone.
-      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}";
+      + "body > [data-syn-root] .mantine-Stack-root:is([style*='position:fixed'],[style*='position: fixed']):is([style*='right:1.66vh'],[style*='right: 1.66vh']){display:none!important}"
+      // The gang war map is drawn 16:9 wide and centred, and the game only lets it scroll as far as a 16:9 screen needs, so in
+      // the narrower docked game its outer left and right edges could never be reached. Fitted to the game's width instead, the
+      // whole map shows, a bit smaller, with empty strips above and below (the map keeps its shape and dragging stays exact).
+      + "body > [data-syn-root] section[aria-label='Gang war campaign']{left:0!important;width:100%!important}";
     if (w) { unscroll(); }
   }
   function unscroll() { if (dockNow && (window.scrollX || window.scrollY)) { window.scrollTo(0, 0); } }
