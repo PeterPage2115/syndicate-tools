@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syndicate Crest Entries</title>
+<meta name="description" content="Every crest entered in The Syndicate's crest contest. Vote for your favourite in the Discord poll.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #17120e; --panel: #241c16; --line: #4a3c30; --text: #efe4d6; --muted: #b9a893; --accent: #e0a63a; --badge: #2394b9; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: radial-gradient(ellipse at top, #2d231b 0%, var(--bg) 60%) fixed, var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+header { max-width: 1180px; margin: 0 auto; padding: 28px 16px 8px; text-align: center; }
+h1 { font-family: Impact, Anton, sans-serif; font-weight: normal; letter-spacing: .5px; font-size: clamp(28px, 6vw, 42px); line-height: 1.1; margin: 0 0 8px; color: #fff; }
+.sub { color: var(--muted); margin: 0 auto; max-width: 640px; }
+.sub b { color: var(--accent); }
+.count { font-family: "Courier Prime", monospace; font-weight: 700; color: var(--muted); margin-top: 10px; }
+main { max-width: 1180px; margin: 0 auto; padding: 16px 16px 48px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 18px; }
+.entry { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.entry button { all: unset; cursor: zoom-in; display: block; background: #0f0c0a; aspect-ratio: 4 / 5; }
+.entry button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.entry img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.num { position: absolute; top: 10px; left: 10px; min-width: 44px; height: 44px; padding: 0 10px; border-radius: 22px; background: var(--badge); color: #fff; font: normal 24px/44px Impact, Anton, sans-serif; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.5); border: 2px solid rgba(255,255,255,.85); pointer-events: none; }
+.by { padding: 10px 14px 12px; font-family: "Courier Prime", monospace; font-weight: 700; font-size: 16px; border-top: 1px solid var(--line); }
+.by span { color: var(--accent); }
+.empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 60px 16px; border: 1px dashed var(--line); border-radius: 12px; }
+footer { text-align: center; color: var(--muted); padding: 0 16px 40px; font-size: 14px; }
+footer a { color: var(--accent); }
+
+dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; }
+dialog::backdrop { background: rgba(10, 7, 5, .9); }
+dialog figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+dialog img { max-width: 96vw; max-height: calc(96vh - 60px); object-fit: contain; border-radius: 8px; display: block; }
+dialog figcaption { color: #fff; font: 700 18px "Courier Prime", monospace; text-align: center; }
+dialog figcaption span { color: var(--accent); }
+.close { position: fixed; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 22px; border: 0; background: #3a2e25; color: #fff; font-size: 24px; line-height: 44px; cursor: pointer; }
+.nav { position: fixed; top: 50%; transform: translateY(-50%); width: 48px; height: 64px; border: 0; border-radius: 10px; background: rgba(58, 46, 37, .85); color: #fff; font-size: 30px; cursor: pointer; }
+.nav.prev { left: 8px; } .nav.next { right: 8px; }
+.close:focus-visible, .nav:focus-visible { outline: 3px solid var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Crest Contest · The Entries</h1>
+  <p class="sub">Here's every crest the family designed. Have a look, pick your favourite and vote for its <b>number</b> in the poll in our Discord. Everyone gets one vote. Tap a crest to see it bigger.</p>
+  <div class="count" id="count"></div>
+</header>
+<main id="list" aria-live="polite"></main>
+<footer>Want to see how they were made? <a href="../">Open the crest editor</a></footer>
+
+<dialog id="big" aria-label="Crest">
+  <figure><img id="bigImg" alt=""><figcaption id="bigCap"></figcaption></figure>
+  <button class="nav prev" id="prev" type="button" aria-label="Previous entry">‹</button>
+  <button class="nav next" id="next" type="button" aria-label="Next entry">›</button>
+  <button class="close" id="close" type="button" aria-label="Close">×</button>
+</dialog>
+<script>
+"use strict";
+var list = document.getElementById("list"), entries = [], shown = 0;
+var big = document.getElementById("big"), bigImg = document.getElementById("bigImg"), bigCap = document.getElementById("bigCap");
+
+function caption(el, e) {
+  el.replaceChildren(document.createTextNode("#" + e.n + " · by "), Object.assign(document.createElement("span"), { textContent: e.name || "?" }));
+}
+function render() {
+  list.replaceChildren();
+  document.getElementById("count").textContent = entries.length ? entries.length + (entries.length === 1 ? " entry" : " entries") : "";
+  if (!entries.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "The entries will show up here soon." })); return; }
+  entries.forEach(function (e, i) {
+    var card = document.createElement("article"), btn = document.createElement("button"), img = document.createElement("img"), num = document.createElement("div"), by = document.createElement("div");
+    card.className = "entry";
+    btn.type = "button"; btn.setAttribute("aria-label", "Entry " + e.n + " by " + (e.name || "?") + ", show bigger");
+    img.src = "entries/" + encodeURIComponent(e.file); img.alt = "Crest entry " + e.n + " by " + (e.name || "?"); img.loading = "lazy";
+    btn.appendChild(img); btn.addEventListener("click", function () { open(i); });
+    num.className = "num"; num.textContent = "#" + e.n; num.setAttribute("aria-hidden", "true");
+    by.className = "by"; caption(by, e);
+    card.append(btn, num, by); list.appendChild(card);
+  });
+}
+function open(i) {
+  shown = (i + entries.length) % entries.length;
+  var e = entries[shown];
+  bigImg.src = "entries/" + encodeURIComponent(e.file); bigImg.alt = "Crest entry " + e.n + " by " + (e.name || "?");
+  caption(bigCap, e);
+  if (!big.open) { big.showModal(); }
+}
+document.getElementById("close").addEventListener("click", function () { big.close(); });
+document.getElementById("prev").addEventListener("click", function () { open(shown - 1); });
+document.getElementById("next").addEventListener("click", function () { open(shown + 1); });
+big.addEventListener("click", function (ev) { if (ev.target === big) { big.close(); } });
+big.addEventListener("keydown", function (ev) { if (ev.key === "ArrowLeft") { open(shown - 1); } else if (ev.key === "ArrowRight") { open(shown + 1); } });
+
+fetch("entries.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : []; }).then(function (d) {
+  entries = (Array.isArray(d) ? d : []).filter(function (e) { return e && typeof e.file === "string" && /^[\w.-]+\.(png|jpe?g|webp|gif)$/i.test(e.file); });
+  entries.forEach(function (e, i) { e.n = i + 1; e.name = typeof e.name === "string" ? e.name : ""; });
+  render();
+}, function () { render(); });
+</script>
+</body>
+</html>
