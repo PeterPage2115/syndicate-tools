@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.43.4
+// @version      2.43.5
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.4";
+  var VERSION = "2.43.5";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.43.5": [
+      "Gang war: after the game's update of 30 Nov, the small map in the bottom right corner (to switch regions) was hidden under the panel. It sits at the visible edge of the game again."
+    ],
     "2.43.4": [
       "Gang war map: back to full size beside the panel. Scrolled all the way left or right, it now slides on to its very edge, so every district can be reached. Dragging moves it a bit faster than before."
     ],
@@ -5300,7 +5303,10 @@ function reporter() {
     // The transform also makes the game's fixed bits (like its contact line at the bottom) count as page content, so the page
     // could scroll a little: the mouse wheel moved the whole game, and the scrollbar coming and going when a dialog locks
     // scrolling (equipping a stack of TNT) made the game jump sideways. The page itself never scrolls while docked.
-    dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0)}"
+    // --screen-w is the game's own "visible width" (100vw by default). Since its 30 Nov 2026 update the gang war map's
+    // navigation (the small map that switches regions) is pinned to the visible right edge with it, so the docked game
+    // gets its narrower width; the game's dialogs size themselves by it too.
+    dockStyle.textContent = !w ? "" : "body > [data-syn-root]{width:calc(100% - " + w + "px)!important;transform:translateX(0);--screen-w:calc(100vw - " + w + "px)!important}"
       + "html,body{overflow:hidden!important}"
       + ".mantine-Modal-inner{width:calc(100% - " + w + "px)!important;padding-inline:0!important}" // its side padding is 5% of the whole window, which pushed wide dialogs under the panel
       // Since the 16:9 update (29 Nov 2026) the game keeps a full-height column at its right edge for the "Play on" and Discord
