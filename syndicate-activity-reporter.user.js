@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.44.1
+// @version      2.45.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,13 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.44.1";
+  var VERSION = "2.45.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.45.0": [
+      "New 🏆 Families tab: the game's top 10 or top 25 families side by side, with each family's level and XP, all their players' levels added up (and the average level), and their activity yesterday and today. The boxes at the top show where we stand on each. Our family is always included, also when we're further down.",
+      "It only loads when you click Load ranking (about 10 to 25 seconds). Load it again 6 or more hours later and it also shows how much XP each family gained per day, the fairest way to compare activity."
+    ],
     "2.44.1": [
       "War planner: while our own attack is being prepared, the other families are no longer hidden, so the next target can be planned before our battle. Only families we attacked in the last 24 hours, or that the game blocks for good, stay hidden."
     ],
@@ -1764,7 +1768,7 @@ function reporter() {
     }).then(function () { boardBusy = false; redraw(); });
   }
 
-  var last = null, sending = false, retryAt = 0, error = "", note = "", closed = false, showSetup = false, showLinks = false, showPlanner = false, showRecruits = false, showRanks = false, showVol = false;
+  var last = null, sending = false, retryAt = 0, error = "", note = "", closed = false, showSetup = false, showLinks = false, showPlanner = false, showRecruits = false, showRanks = false, showFams = false, showVol = false;
   var box = null, lastKey = "", lastPath = location.pathname;
   // Personal (missions) or Family. Arriving on the Godfather bar opens Personal, arriving on the Family tab opens Family.
   var BAR = "/game/godfather", DUELS = "/game/duel", GANGWAR = "/game/gangwar", startPath = location.pathname.replace(/\/+$/, "");
@@ -2136,6 +2140,131 @@ function reporter() {
     return "<div class='st'>🔒 Hidden, can't be attacked right now: " + locked.map(function (t) {
       return "<b>#" + t.rank + " " + esc(t.name) + "</b> (" + esc(t.locked) + ")";
     }).join(" · ") + "</div>";
+  }
+  // ===== Family ranking =====
+  // A scan on demand of the game's top 10 or 25 families (plus ours when it's further down): family level and XP from the
+  // ranking, and from each family's page every member's level and today's and yesterday's activity points. One page at a time,
+  // like the war planner's scan. Saved as s.famRank = {at, top, own, list: [{id, name, rank, level, xp, honor, members,
+  // lvSum, lvAvg, top5, apToday, apYday, xpDay, ours}]}. s.famRankXp keeps each scan's family XP for a week, so a later scan
+  // can say how much XP each family gained per day (the fairest activity measure: it doesn't depend on the time of day).
+  var FR_KEEP = 8 * 864e5, FR_MIN = 6 * 36e5, FR_SORTS = { rank: "Honor", xp: "Family XP", levels: "Levels", active: "Activity" };
+  var ranking = null;
+  function runFamRank(top) {
+    if (ranking && ranking.running || !last) { return; }
+    top = top === 25 ? 25 : 10;
+    ranking = { running: true, step: "Loading the ranking…" }; redraw();
+    var ownId = last.fam.id, rows = [], own = 0, pages = [];
+    for (var p = 0; p < Math.ceil(top / PAGE_SIZE); p++) { pages.push(p); }
+    var take = function (d, p) {
+      (d && d.families || []).forEach(function (f, j) {
+        var rank = f.rank || p * PAGE_SIZE + j + 1;
+        if (rank <= top && !rows.some(function (r) { return r.f.id === f.id; })) { rows.push({ f: f, rank: rank }); }
+      });
+    };
+    pages.reduce(function (chain, p) {
+      return chain.then(function () { return p ? wait(SCAN_GAP) : null; }).then(function () { return gameFetch({ view: "ranking", search: "", page: p }); })
+        .then(function (d) { if (!p) { own = d && d.ownFamilyRank || 0; } take(d, p); });
+    }, Promise.resolve()).then(function () {
+      // Our family further down: its own ranking page, for its XP and honor.
+      if (!own || own <= top) { return; }
+      var p = Math.floor((own - 1) / PAGE_SIZE);
+      return wait(SCAN_GAP).then(function () { return gameFetch({ view: "ranking", search: "", page: p }); }).then(function (d) {
+        var mine = (d && d.families || []).filter(function (f) { return f.id === ownId; })[0];
+        rows.push({ f: mine || { id: ownId, name: last.fam.name, honor: last.fam.honor, xp: last.fam.xp }, rank: own });
+      });
+    }).then(function () {
+      if (!rows.length) { throw new Error("the ranking came back empty"); }
+      rows.sort(function (a, b) { return a.rank - b.rank; });
+      return rows.reduce(function (chain, r, i) {
+        return chain.then(function () {
+          if (r.f.id === ownId) { r.page = last.fam; return; } // ours is already loaded, with the same member list
+          ranking.step = "Loading " + (i + 1) + " of " + rows.length + ": " + r.f.name + "…"; redraw();
+          return wait(SCAN_GAP).then(function () { return familyById(r.f.id); }).then(function (fam) { r.page = fam || null; }, function () { r.page = null; });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      var s = load(), now = Date.now(), hist = (s.famRankXp || []).filter(function (x) { return now - x.at <= FR_KEEP; });
+      // Gain per day against the oldest scan in the last week that is at least 6 hours old.
+      var perDay = function (id, xp) {
+        if (typeof xp !== "number") { return null; }
+        var then = hist.filter(function (x) { return now - x.at >= FR_MIN && typeof x.xp[id] === "number"; })[0];
+        return then ? Math.round((xp - then.xp[id]) * 864e5 / (now - then.at)) : null;
+      };
+      var list = rows.map(function (r) {
+        var pg = r.page, mem = pg && Array.isArray(pg.members) ? pg.members : [];
+        var lv = mem.map(function (m) { return +m.level || 0; }).sort(function (a, b) { return b - a; });
+        var add = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+        var ap = function (k) { return mem.length && mem.some(function (m) { return typeof m[k] === "number"; }) ? add(mem.map(function (m) { return +m[k] || 0; })) : null; };
+        // The ranking's XP first for every family (ours too), so the gain per day compares like with like.
+        var xp = typeof r.f.xp === "number" ? r.f.xp : pg && typeof pg.xp === "number" ? pg.xp : null;
+        return {
+          id: r.f.id, name: r.f.name || pg && pg.name || "?", rank: r.rank, honor: r.f.honor || 0, ours: r.f.id === ownId,
+          level: pg && typeof pg.level === "number" ? pg.level : r.f.level || null, xp: xp, xpDay: perDay(r.f.id, xp),
+          members: lv.length || r.f._count && r.f._count.members || 0, lvSum: lv.length ? add(lv) : null, lvAvg: lv.length ? Math.round(add(lv) / lv.length) : null,
+          top5: lv.length ? Math.round(add(lv.slice(0, 5)) / Math.min(5, lv.length)) : null, apToday: ap("today"), apYday: ap("yesterday")
+        };
+      });
+      var xpNow = {};
+      list.forEach(function (t) { if (typeof t.xp === "number") { xpNow[t.id] = t.xp; } });
+      s.famRankXp = hist.concat([{ at: now, xp: xpNow }]).slice(-30);
+      s.famRank = { at: now, top: top, own: own, list: list };
+      save(s); ranking = null;
+    }).catch(function (e) { ranking = { error: String(e && e.message || e) }; }).then(redraw);
+  }
+  // "Activity" ranks by XP gained per day once two scans 6+ hours apart exist, otherwise by yesterday's activity points.
+  function frActiveBy(list) { return list.some(function (t) { return t.xpDay != null; }) ? "xp" : "ap"; }
+  // Our place among the scanned families for one measure: {pos, of} or null.
+  function frPlace(list, key) {
+    var ok = list.filter(function (t) { return key(t) != null; }), us = ok.filter(function (t) { return t.ours; })[0];
+    if (!us) { return null; }
+    return { pos: 1 + ok.filter(function (t) { return key(t) > key(us); }).length, of: ok.length };
+  }
+  function famRankHtml(s) {
+    var fr = s.famRank, top = s.famRankTop === 25 ? 25 : 10, by = FR_SORTS[s.famRankSort] ? s.famRankSort : "rank", h = "";
+    var num = function (n) { return n == null ? "?" : n.toLocaleString("en-US"); };
+    var short = function (n) { return n == null ? "?" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString("en-US"); };
+    if (ranking && ranking.running) { h += "<div class='st wait'>" + esc(ranking.step) + "</div>"; }
+    else if (ranking && ranking.error) { h += "<div class='st bad'>Loading failed: " + esc(ranking.error) + ".</div>"; }
+    h += "<div class='row'><span class='seg'>" + [10, 25].map(function (n) {
+      return "<button type='button' data-frtop='" + n + "' class='" + (top === n ? "on" : "") + "'>Top " + n + "</button>";
+    }).join("") + "</span><button type='button' class='go' data-frload" + (ranking && ranking.running ? " disabled" : "") + ">" + (fr ? "Load again" : "Load ranking") + "</button>"
+      + (fr ? "<span class='idle'>Loaded " + clock(fr.at) + (Date.now() - fr.at > 864e5 ? ", " + Math.floor((Date.now() - fr.at) / 864e5) + "d ago" : "") + "</span>" : "") + "</div>";
+    if (!fr) {
+      if (!ranking) { h += "<div class='st'>Loads the top " + top + " families of the game's ranking and every member list in them, one page after another (about " + Math.round(top * (SCAN_GAP + 300) / 1000) + " seconds). Shows each family's XP, the levels of all their players together and how active they are, and where we stand. Our family is always included.</div>"; }
+      return h;
+    }
+    var list = fr.list.slice(), act = frActiveBy(list);
+    var activeKey = function (t) { return act === "xp" ? t.xpDay : t.apYday; };
+    // Where we stand, on each measure.
+    var places = [["Honor", frPlace(list, function (t) { return -t.rank; })], ["Family XP", frPlace(list, function (t) { return t.xp; })],
+      ["Player levels", frPlace(list, function (t) { return t.lvSum; })], [act === "xp" ? "XP per day" : "Activity yesterday", frPlace(list, activeKey)]];
+    var us = list.filter(function (t) { return t.ours; })[0];
+    h += "<div class='stats' style='grid-template-columns:repeat(4,1fr)'>" + places.map(function (p) {
+      return "<div class='stat'" + (p[1] ? " title='Our place among the " + p[1].of + " families that have this number'" : "") + "><b>" + (p[1] ? "#" + p[1].pos : "–") + "</b><span>" + p[0] + "</span></div>";
+    }).join("") + "</div>";
+    h += "<div class='st'>" + (us ? "Our place among the " + list.length + " loaded families" + (fr.own > fr.top ? " (the top " + fr.top + " plus us, #" + fr.own + " in the game's ranking)" : "") + "." : "Our family wasn't in the ranking.") + "</div>";
+    h += "<div class='row filters'><span class='seg'>" + Object.keys(FR_SORTS).map(function (k) {
+      return "<button type='button' data-frsort='" + k + "' class='" + (by === k ? "on" : "") + "'>" + FR_SORTS[k] + "</button>";
+    }).join("") + "</span></div>";
+    // The value each sort ranks by (bigger is better), null when unknown: those go last.
+    var val = function (t) { return by === "xp" ? t.xp : by === "levels" ? t.lvSum : by === "active" ? activeKey(t) : -t.rank; };
+    list.sort(function (a, b) { var x = val(a), y = val(b); return (x == null) - (y == null) || (y || 0) - (x || 0) || a.rank - b.rank; });
+    h += "<table class='frank'><thead><tr><th>#</th><th>Family</th><th>Lv</th>"
+      + "<th title='Family XP · under it how much they gained per day, once two loads are at least 6 hours apart'>XP</th>"
+      + "<th title='All their players&#39; levels added up · under it the average level and the members'>Levels</th>"
+      + "<th title='Activity points of all members yesterday (a full game day) · under it today so far'>Activity</th></tr></thead><tbody>";
+    list.forEach(function (t, i) {
+      var tip = t.apYday != null && t.members ? "About " + Math.round(t.apYday / t.members) + " per member yesterday" : "";
+      h += "<tr" + (t.ours ? " class='us'" : "") + "><td>" + (i + 1) + "</td><td><span>" + esc(t.name) + "</span>" + (by !== "rank" ? " <span class='idle'>rank #" + t.rank + "</span>" : "") + "</td>"
+        + "<td>" + (t.level || "?") + "</td>"
+        + "<td>" + short(t.xp) + (t.xpDay != null ? "<small>+" + short(Math.max(0, t.xpDay)) + "/day</small>" : "") + "</td>"
+        + "<td title='Top 5 average level: " + (t.top5 == null ? "?" : t.top5) + "'>" + num(t.lvSum) + "<small>avg " + (t.lvAvg == null ? "?" : t.lvAvg) + " · " + t.members + " mem</small></td>"
+        + "<td title='" + esc(tip) + "'>" + num(t.apYday) + "<small>today " + num(t.apToday) + "</small></td></tr>";
+    });
+    h += "</tbody></table><div class='st'>Honor = the game's own ranking order. Levels = every player's level added up, so bigger families count more (the average is under it). "
+      + (act === "xp" ? "Activity sorts by the family XP gained per day since an earlier load." : "Activity sorts by yesterday's activity points. Load again in 6+ hours (up to a week later) to also see each family's XP gained per day, which Activity then sorts by.")
+      + " Only loads when you click, it never runs by itself.</div>";
+    return h;
   }
   // The planner's view settings, s.planView = {show: "all" | "ready" | "busy", sort: "best" | "win" | "free"}.
   // best: ready targets first, then by win chance · win: win chance only · free: soonest attackable first (ready ones at the top).
@@ -3302,6 +3431,7 @@ function reporter() {
     + "#ID.hk{--bg:linear-gradient(180deg,#121637,#0b0e24);--fg:#e8eaff;--muted:#9097c6;--line:#1d2348;--strong:#2c3466;--soft:#1a2048;--accent:#4db2ff;--on-accent:#0b0e24;--up:#e7a3ff;--input:#080a1c;--glow:0 0 18px rgba(77,178,255,.35)}"
     + "#ID *{box-sizing:border-box}#ID.min{box-sizing:border-box;width:auto;padding:8px 10px}#ID.dragging{opacity:.9}"
     + "#ID.wide{width:min(620px,calc(100vw - 24px))}#ID tr.off td{opacity:.45}"
+    + "#ID table.frank small{display:block;font-size:10px;color:var(--muted);white-space:nowrap}#ID table.frank tr.us td{background:var(--soft);font-weight:700}#ID table.frank tr.us td:first-child{box-shadow:inset 3px 0 var(--accent)}"
     + "#ID .filters label{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}#ID .filters input{width:64px;margin:0;padding:5px 6px}"
     + "#ID button.name{border:0;padding:0;background:none;font:inherit;text-transform:none;letter-spacing:0;color:var(--fg);cursor:copy;text-align:left}#ID button.name:hover{color:var(--accent)}#ID td a{text-decoration:none}#ID a.who{color:inherit}#ID a.who:hover{color:var(--accent);text-decoration:underline}"
     + "#ID button.inv{margin:0;padding:2px 8px;font-size:10.5px}#ID .invd{font-size:11px;color:var(--up);white-space:nowrap;cursor:help}#ID tr.done td:nth-child(2){opacity:.6}"
@@ -4853,7 +4983,7 @@ function reporter() {
     if (!box || !document.body.contains(box)) {
       box = document.createElement("div");
       box.id = ID;
-      if (!MEMBER) { showPlanner = showRecruits = showRanks = false; memberQuery = memberFilter = trendId = ""; } // a freshly opened panel starts on Activity
+      if (!MEMBER) { showPlanner = showRecruits = showRanks = showFams = false; memberQuery = memberFilter = trendId = ""; } // a freshly opened panel starts on Activity
       box.addEventListener("click", onClick);
       box.addEventListener("pointerdown", onDown);
       box.addEventListener("pointermove", onMove);
@@ -4909,11 +5039,11 @@ function reporter() {
     list.forEach(function (m) { m.levels = start && m.id in start ? m.level - start[m.id] : null; });
     var total = list.reduce(function (a, m) { return a + m.today; }, 0);
     var gained = list.reduce(function (a, m) { return a + Math.max(0, m.levels || 0); }, 0);
-    var view = last && showRecruits ? "recruits" : last && showPlanner ? "planner" : last && showRanks ? "ranks" : "activity";
+    var view = last && showRecruits ? "recruits" : last && showPlanner ? "planner" : last && showRanks ? "ranks" : last && showFams ? "fams" : "activity";
     if (view !== "activity") { box.className += " wide"; }
     // The views as tabs right under the title, so switching never needs scrolling.
     if (last) {
-      html += "<div class='tabs'>" + [["activity", "data-home", "📊 Activity"], ["planner", "data-planner", "⚔️ War planner"], ["recruits", "data-recruits", "🧲 Recruits"], ["ranks", "data-ranks", "👑 Ranks"]].map(function (o) {
+      html += "<div class='tabs'>" + [["activity", "data-home", "📊 Activity"], ["planner", "data-planner", "⚔️ War planner"], ["fams", "data-fams", "🏆 Families"], ["recruits", "data-recruits", "🧲 Recruits"], ["ranks", "data-ranks", "👑 Ranks"]].map(function (o) {
         return "<button type='button' " + o[1] + (view === o[0] ? " class='on'" : "") + ">" + o[2] + "</button>";
       }).join("") + "</div>" + attackStatus(); // the result of Attack now shows on every tab
     }
@@ -4923,6 +5053,8 @@ function reporter() {
       html += ranksHtml(s);
     } else if (view === "planner") {
       html += plannerHtml(s);
+    } else if (view === "fams") {
+      html += famRankHtml(s);
     } else if (!last) {
       html += "<p>Waiting for the family list to load…</p>" + (diag ? "<p style='font-size:11px;color:var(--muted);word-break:break-all'>" + esc(diag) + "</p>" : "");
     } else {
@@ -5515,10 +5647,14 @@ function reporter() {
     }
     if (t.hasAttribute("data-restore")) { restoreBackup(); return; }
     if (t.hasAttribute("data-links")) { showLinks = !showLinks; redraw(); return; }
-    if (t.hasAttribute("data-home")) { showPlanner = showRecruits = showRanks = false; redraw(); return; }
-    if (t.hasAttribute("data-planner")) { showPlanner = true; showRecruits = showRanks = false; redraw(); return; }
-    if (t.hasAttribute("data-recruits")) { showRecruits = true; showPlanner = showRanks = false; redraw(); return; }
-    if (t.hasAttribute("data-ranks")) { showRanks = true; showPlanner = showRecruits = false; redraw(); return; }
+    if (t.hasAttribute("data-home")) { showPlanner = showRecruits = showRanks = showFams = false; redraw(); return; }
+    if (t.hasAttribute("data-planner")) { showPlanner = true; showRecruits = showRanks = showFams = false; redraw(); return; }
+    if (t.hasAttribute("data-fams")) { showFams = true; showPlanner = showRecruits = showRanks = false; redraw(); return; }
+    if (t.hasAttribute("data-recruits")) { showRecruits = true; showPlanner = showRanks = showFams = false; redraw(); return; }
+    if (t.hasAttribute("data-ranks")) { showRanks = true; showPlanner = showRecruits = showFams = false; redraw(); return; }
+    if (t.hasAttribute("data-frload")) { runFamRank(s.famRankTop === 25 ? 25 : 10); return; }
+    if (t.hasAttribute("data-frtop")) { s.famRankTop = +t.getAttribute("data-frtop") === 25 ? 25 : 10; save(s); redraw(); return; }
+    if (t.hasAttribute("data-frsort")) { s.famRankSort = t.getAttribute("data-frsort"); save(s); redraw(); return; }
     if (t.hasAttribute("data-weakall")) { weakAll = !weakAll; redraw(); return; }
     if (t.hasAttribute("data-postranks")) { postRanks().then(function () { if (!fails.ranks) { alert("Posted to the leadership chat."); } }); return; }
     if (t.hasAttribute("data-attacknow")) { attackNow(t.getAttribute("data-attacknow")); return; }
@@ -6736,7 +6872,7 @@ function reporter() {
     var key = MEMBER ? JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + diag + showVol + personalTab + missionState()
       + (personalTab === "missions" ? missionKey() : "") + (personalTab === "today" ? todayRaw() : "") + JSON.stringify(gangState) + JSON.stringify(missions) + mqMode() + city() + Math.floor(Date.now() / 60000)
       : JSON.stringify(last && last.fam.members) + JSON.stringify(last && warsOf(last.fam)) + JSON.stringify(s) + sending + error + note + diag
-      + warBusy + warError + boardBusy + boardError + lvError + apError + JSON.stringify(fails) + JSON.stringify(last && famProgress(last.fam)) + showSetup + showLinks + showPlanner + showRecruits + showRanks + showVol + showExtras + memberFilter + trendId + area + personalTab + missionState() + (area === "personal" && personalTab === "missions" ? missionKey() : "") + (area === "personal" && personalTab === "today" ? todayRaw() : "") + duelRange + duelFilter + duelSort + JSON.stringify(duelState) + JSON.stringify(gangState) + JSON.stringify(learnState) + JSON.stringify(adviceState) + JSON.stringify(missions) + mqMode() + copied + JSON.stringify(scanning) + JSON.stringify(recruiting) + JSON.stringify(gearRun) + JSON.stringify(gearErr) + city() + Math.floor(Date.now() / 60000);
+      + warBusy + warError + boardBusy + boardError + lvError + apError + JSON.stringify(fails) + JSON.stringify(last && famProgress(last.fam)) + showSetup + showLinks + showPlanner + showRecruits + showRanks + showFams + showVol + showExtras + memberFilter + trendId + area + personalTab + missionState() + (area === "personal" && personalTab === "missions" ? missionKey() : "") + (area === "personal" && personalTab === "today" ? todayRaw() : "") + duelRange + duelFilter + duelSort + JSON.stringify(duelState) + JSON.stringify(gangState) + JSON.stringify(learnState) + JSON.stringify(adviceState) + JSON.stringify(missions) + mqMode() + copied + JSON.stringify(scanning) + JSON.stringify(ranking) + JSON.stringify(recruiting) + JSON.stringify(gearRun) + JSON.stringify(gearErr) + city() + Math.floor(Date.now() / 60000);
     if (box && document.body.contains(box) && key === lastKey) { return; }
     lastKey = key;
     draw();
