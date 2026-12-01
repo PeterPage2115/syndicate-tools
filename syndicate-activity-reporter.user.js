@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.45.1
+// @version      2.45.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.45.1";
+  var VERSION = "2.45.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.45.2": [
+      "Families tab: Activity no longer says we're #1 when we're simply the only family with numbers (the game shows activity points only for our own members). It now compares the family XP each family gains per day, which fills in when you load again 6 or more hours after the first load. Until then it shows – and says from when."
+    ],
     "2.45.1": [
       "Families tab: click a family's name to open its page in the game."
     ],
@@ -2221,12 +2224,17 @@ function reporter() {
       save(s); ranking = null;
     }).catch(function (e) { ranking = { error: String(e && e.message || e) }; }).then(redraw);
   }
-  // "Activity" ranks by XP gained per day once two scans 6+ hours apart exist, otherwise by yesterday's activity points.
-  function frActiveBy(list) { return list.some(function (t) { return t.xpDay != null; }) ? "xp" : "ap"; }
-  // Our place among the scanned families for one measure: {pos, of} or null.
+  // What "Activity" compares: "xp" = family XP gained per day (needs two loads 6+ hours apart), "ap" = yesterday's activity
+  // points (the game only gives those for our own members, so in practice never), "" = nothing to compare yet.
+  function frActiveBy(list) {
+    var has = function (k) { return list.filter(function (t) { return t[k] != null; }).length >= 2; };
+    return has("xpDay") ? "xp" : has("apYday") ? "ap" : "";
+  }
+  // Our place among the scanned families for one measure: {pos, of} or null. Null too when only one family has the number,
+  // since being first of one says nothing.
   function frPlace(list, key) {
     var ok = list.filter(function (t) { return key(t) != null; }), us = ok.filter(function (t) { return t.ours; })[0];
-    if (!us) { return null; }
+    if (!us || ok.length < 2) { return null; }
     return { pos: 1 + ok.filter(function (t) { return key(t) > key(us); }).length, of: ok.length };
   }
   function famRankHtml(s) {
@@ -2244,15 +2252,18 @@ function reporter() {
       return h;
     }
     var list = fr.list.slice(), act = frActiveBy(list);
-    var activeKey = function (t) { return act === "xp" ? t.xpDay : t.apYday; };
+    var activeKey = function (t) { return act === "xp" ? t.xpDay : act === "ap" ? t.apYday : null; };
+    // From when a new load can give XP per day: 6 hours after the oldest load of the last week.
+    var firstLoad = (s.famRankXp || []).filter(function (x) { return Date.now() - x.at <= FR_KEEP; })[0], xpReady = firstLoad ? firstLoad.at + FR_MIN : 0;
     // Where we stand, on each measure.
     var places = [["Honor", frPlace(list, function (t) { return -t.rank; })], ["Family XP", frPlace(list, function (t) { return t.xp; })],
-      ["Player levels", frPlace(list, function (t) { return t.lvSum; })], [act === "xp" ? "XP per day" : "Activity yesterday", frPlace(list, activeKey)]];
+      ["Player levels", frPlace(list, function (t) { return t.lvSum; })], [act === "ap" ? "Activity yesterday" : "Activity (XP/day)", frPlace(list, activeKey)]];
     var us = list.filter(function (t) { return t.ours; })[0];
     h += "<div class='stats' style='grid-template-columns:repeat(4,1fr)'>" + places.map(function (p) {
       return "<div class='stat'" + (p[1] ? " title='Our place among the " + p[1].of + " families that have this number'" : "") + "><b>" + (p[1] ? "#" + p[1].pos : "–") + "</b><span>" + p[0] + "</span></div>";
     }).join("") + "</div>";
     h += "<div class='st'>" + (us ? "Our place among the " + list.length + " loaded families" + (fr.own > fr.top ? " (the top " + fr.top + " plus us, #" + fr.own + " in the game's ranking)" : "") + "." : "Our family wasn't in the ranking.") + "</div>";
+    if (!act) { h += "<div class='st wait'>Activity fills in when you load again " + (xpReady > Date.now() ? "after " + clock(xpReady) : "now") + ": it compares how much XP each family gained per day between two loads at least 6 hours apart (up to a week).</div>"; }
     h += "<div class='row filters'><span class='seg'>" + Object.keys(FR_SORTS).map(function (k) {
       return "<button type='button' data-frsort='" + k + "' class='" + (by === k ? "on" : "") + "'>" + FR_SORTS[k] + "</button>";
     }).join("") + "</span></div>";
@@ -2260,21 +2271,23 @@ function reporter() {
     var val = function (t) { return by === "xp" ? t.xp : by === "levels" ? t.lvSum : by === "active" ? activeKey(t) : -t.rank; };
     list.sort(function (a, b) { var x = val(a), y = val(b); return (x == null) - (y == null) || (y || 0) - (x || 0) || a.rank - b.rank; });
     h += "<table class='frank'><thead><tr><th>#</th><th>Family</th><th>Lv</th>"
-      + "<th title='Family XP · under it how much they gained per day, once two loads are at least 6 hours apart'>XP</th>"
+      + "<th title='Family XP'>XP</th>"
       + "<th title='All their players&#39; levels added up · under it the average level and the members'>Levels</th>"
-      + "<th title='Activity points of all members yesterday (a full game day) · under it today so far'>Activity</th></tr></thead><tbody>";
+      + (act === "ap" ? "<th title='Activity points of all members yesterday (a full game day) · under it today so far'>Activity</th>"
+        : "<th title='Family XP gained per day between two loads at least 6 hours apart. The game shows activity points only for our own members, so ours are under it.'>Activity</th>") + "</tr></thead><tbody>";
     list.forEach(function (t, i) {
       var tip = t.apYday != null && t.members ? "About " + Math.round(t.apYday / t.members) + " per member yesterday" : "";
       // The name opens the family's page in the game (ours: our own Family tab).
       var href = "/game/family?view=home" + (t.ours ? "" : "&familyId=" + encodeURIComponent(t.id));
       h += "<tr" + (t.ours ? " class='us'" : "") + "><td>" + (i + 1) + "</td><td><a class='who' href='" + href + "' title='Open in the game'>" + esc(t.name) + "</a>" + (by !== "rank" ? " <span class='idle'>rank #" + t.rank + "</span>" : "") + "</td>"
         + "<td>" + (t.level || "?") + "</td>"
-        + "<td>" + short(t.xp) + (t.xpDay != null ? "<small>+" + short(Math.max(0, t.xpDay)) + "/day</small>" : "") + "</td>"
+        + "<td>" + short(t.xp) + "</td>"
         + "<td title='Top 5 average level: " + (t.top5 == null ? "?" : t.top5) + "'>" + num(t.lvSum) + "<small>avg " + (t.lvAvg == null ? "?" : t.lvAvg) + " · " + t.members + " mem</small></td>"
-        + "<td title='" + esc(tip) + "'>" + num(t.apYday) + "<small>today " + num(t.apToday) + "</small></td></tr>";
+        + (act === "ap" ? "<td title='" + esc(tip) + "'>" + num(t.apYday) + "<small>today " + num(t.apToday) + "</small></td></tr>"
+          : "<td title='" + esc(tip) + "'>" + (t.xpDay != null ? "+" + short(Math.max(0, t.xpDay)) + "/day" : "–") + (t.apYday != null ? "<small>" + num(t.apYday) + " AP yday</small>" : "") + "</td></tr>");
     });
     h += "</tbody></table><div class='st'>Honor = the game's own ranking order. Levels = every player's level added up, so bigger families count more (the average is under it). "
-      + (act === "xp" ? "Activity sorts by the family XP gained per day since an earlier load." : "Activity sorts by yesterday's activity points. Load again in 6+ hours (up to a week later) to also see each family's XP gained per day, which Activity then sorts by.")
+      + (act === "ap" ? "Activity = all members' activity points yesterday." : "Activity = family XP gained per day since an earlier load, the only activity the game shows for other families.")
       + " Only loads when you click, it never runs by itself.</div>";
     return h;
   }
