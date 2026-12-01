@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.46.0
+// @version      2.47.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.46.0";
+  var VERSION = "2.47.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.47.0": [
+      "The family chat has about 90 new lines for level-ups, 500 and 1,000 activity, level rushes, streaks, records, donations, the evening reminder, boosts and war sign-ups, and a few new bot names. A line now waits longer before it can come back, so posts repeat less."
+    ],
     "2.46.0": [
       "Members who leave and come back within 14 days keep everything: their history, trend, streaks, activity tags and war attendance carry on from their first join instead of starting over (the game gives them a new join date). The trend shows when they came back.",
       "Their activity points from before they left are added back to today and yesterday, since the game restarts those counters on rejoining.",
@@ -566,8 +569,10 @@ function reporter() {
   // Every family chat post picks its wording from here, so no two look alike. {x} is filled in by the caller. A line starting with
   // "# ", "## ", "### ", "> " or "-# " shows big, as a quote or small in Discord. See say() for how they're picked.
   var LINES = {
-    asFamily: ["Syndicate Activity", "The Consigliere", "Nonna's Scoreboard", "Paulie Two-Levels", "Family Gossip", "The Barber Heard", "Sal from the Bakery", "Cannoli Courier", "The Neighborhood Watch", "Uncle Grind"],
-    asMoney: ["Vinnie the Accountant", "The Cash Counter", "Totally Legal Laundromat", "Syndicate Treasury", "Department of Envelopes", "The Bagman"],
+    asFamily: ["Syndicate Activity", "The Consigliere", "Nonna's Scoreboard", "Paulie Two-Levels", "Family Gossip", "The Barber Heard", "Sal from the Bakery", "Cannoli Courier", "The Neighborhood Watch", "Uncle Grind",
+      "The Bookkeeper", "Rocco the Messenger", "The Doorman", "Radio Nonna", "The Back Room", "Word on the Street"],
+    asMoney: ["Vinnie the Accountant", "The Cash Counter", "Totally Legal Laundromat", "Syndicate Treasury", "Department of Envelopes", "The Bagman",
+      "Fat Tony's Ledger", "The Vault", "Uncle Coins"],
 
     levelLow: [
       "🎉 {who} just reached **level {lv}**! The rookie has teeth! 🦷",
@@ -579,7 +584,13 @@ function reporter() {
       "> *\"Who's that?\"*\n> *\"{who}. Level {lv}. Remember the name.\"*",
       "🚲 {who} reached **level {lv}**. Next stop: a car that actually starts. 🚗",
       "📣 Ding! {who} is **level {lv}**. Only {next} is next, no pressure!",
-      "🍕 **Level {lv}** unlocked by {who}! Pizza's on the new kid. That's how it works."
+      "🍕 **Level {lv}** unlocked by {who}! Pizza's on the new kid. That's how it works.",
+      "🥖 {who} reached **level {lv}**. Fresh out of the oven.",
+      "🔑 **Level {lv}**, {who}! The family just handed you a key. Don't lose it.",
+      "🧥 {who} is **level {lv}** now. The coat's still a bit big. You'll grow into it.",
+      "🛵 {who} hit **level {lv}**. Scooter unlocked. Level {next} gets you a helmet.",
+      "📚 Lesson {lv} done for {who}. Class is going well. 🎓",
+      "🌱 {who} → **level {lv}**. Small plant, strong roots."
     ],
     levelMid: [
       "🎉 {who} just reached **level {lv}**! Respect! 🎩",
@@ -593,7 +604,13 @@ function reporter() {
       "📈 Stonks: {who} at **level {lv}**. Do not bet against this one.",
       "> Word on the street: {who} just hit **level {lv}**.\n> The street is impressed.",
       "🍾 {who} reached **level {lv}**! That's {next} on the horizon. Somebody hide the rivals.",
-      "🔥 **Level {lv}**. {who} didn't ask for permission. Well done! 👏"
+      "🔥 **Level {lv}**. {who} didn't ask for permission. Well done! 👏",
+      "🎲 {who} rolled a **{lv}**. Not the dice, the level. Even better.",
+      "🧳 {who} packed up and moved to **level {lv}**. Nicer neighborhood.",
+      "🕶️ **Level {lv}**. {who} doesn't need an introduction anymore.",
+      "📜 Paperwork's done: {who} is officially **level {lv}**.",
+      "🚪 Doors are opening for {who}: **level {lv}**. Level {next} is just down the hall.",
+      "🎻 {who} made **level {lv}**. The band plays their song tonight."
     ],
     levelHigh: [
       "🐐 {who} just reached **level {lv}**. At this point the game should be paying rent to them.",
@@ -605,14 +622,22 @@ function reporter() {
       "🗿 {who}. Level {lv}. No further comment.",
       "> \"How's the grind?\"\n> \"Level {lv},\" said {who}, without looking up.",
       "⚰️ Rivals of {who} are advised to update their wills: **level {lv}** has been reached.",
-      "🦾 {who} reached **level {lv}**! Touch grass? They don't even know what grass is. Respect."
+      "🦾 {who} reached **level {lv}**! Touch grass? They don't even know what grass is. Respect.",
+      "🏛️ **Level {lv}** for {who}. The whole city just got a little quieter.",
+      "🦉 {who} is **level {lv}**. Wise, patient, and still terrifying.",
+      "⛰️ {who} reached **level {lv}**. The air is thin up there. They don't seem to mind.",
+      "🎖️ Another stripe on the sleeve: {who}, **level {lv}**.",
+      "📞 The game called. It wants to know how {who} got to **level {lv}** this fast."
     ],
     levelBig: [
       "# 🏛️ LEVEL {lv} 🏛️\n{who} just walked into the history books and put their feet up. 👑",
       "# 💥 {lv} 💥\nThat's the level {who} just hit. Everybody take your hat off. 🎩",
       "## 🎆 BIG ONE ALERT: LEVEL {lv} 🎆\n{who} did it! Drinks are on the family tonight! 🥂🥂🥂",
       "🚨🎉🚨 **LEVEL {lv}** 🚨🎉🚨\n{who} just hit a number the rest of us tell our grandchildren about.",
-      "# 👑 {who}\n### Level {lv}. Kiss the ring. 💍"
+      "# 👑 {who}\n### Level {lv}. Kiss the ring. 💍",
+      "# 🎇 {lv}\n{who} just hit a round number, and the whole family heard it. 🔔",
+      "## 🏆 Level {lv} for {who}\nStop what you're doing and say congrats. That's an order. 🎩",
+      "🚨 **LEVEL {lv}** 🚨\n{who} made it. The fireworks go on Vinnie's tab. 🎆"
     ],
 
     ap500: [
@@ -626,7 +651,19 @@ function reporter() {
       "### 🔥 500 today\n{who} didn't come here to make friends. Well, a few. Mostly to grind.",
       "🍝 {who} has done **500 activity** today. Nonna says eat something.",
       "💪 500 down, {who}. Your keyboard would like a word with HR.",
-      "🛞 **500 activity** from {who}! The wheels are officially off the wagon."
+      "🛞 **500 activity** from {who}! The wheels are officially off the wagon.",
+      "🎯 {who} just ticked past **500 activity** today. Halfway to legend.",
+      "🧾 Receipt for {who}: **500 activity**, paid in full. Keep the change.",
+      "🌶️ Spicy day for {who}: **500 activity** and still going.",
+      "🔧 {who} has put in **500 activity** today. The engine room salutes you.",
+      "🐎 **500 activity**! {who} is galloping today. Somebody try to keep up.",
+      "📦 Delivery for the family: **500 activity**, signed {who}.",
+      "🎻 Cue the violins, {who} just hit **500 activity**.",
+      "🧨 {who} lit the fuse: **500 activity** today. Stand back.",
+      "> \"Busy day?\"\n> \"**500 activity** so far,\" said {who}.",
+      "🏋️ {who} is carrying the family today: **500 activity** already.",
+      "🚦 Green lights all the way for {who}: **500 activity** today.",
+      "🍋 {who} squeezed **500 activity** out of today. Very fresh."
     ],
     ap1000: [
       "🚨💥 **ABSOLUTE MENACE ALERT** 💥🚨\n{who} just SMASHED **1,000 activity** today! 🔥🔥🔥 Somebody stop them! 🏆👑",
@@ -638,7 +675,15 @@ function reporter() {
       "🏆 Four digits. **1,000 activity**. {who} has left the group chat and entered the record books.",
       "🕯️ Light a candle for everyone trying to keep up with {who}: **1,000 activity** today.",
       "> They said it couldn't be done.\n> They said go to bed.\n> {who} did **1,000 activity** anyway. 🔥",
-      "🛑 Stop. Everybody stop. {who} just did **1,000 activity**. Go home, it's over."
+      "🛑 Stop. Everybody stop. {who} just did **1,000 activity**. Go home, it's over.",
+      "# 🏆 1,000\n{who}, today. Four digits. The family is speechless. Mostly.",
+      "🌋 {who} just erupted: **1,000 activity** today. Evacuate the leaderboard.",
+      "🎰 Ding ding ding! {who} hit the **1,000 activity** jackpot today.",
+      "🦁 **1,000 activity.** {who} woke up and chose violence. The productive kind.",
+      "📸 Somebody take a picture: {who} at **1,000 activity** today. This one goes on the wall.",
+      "🥵 {who} did **1,000 activity** today. The servers would like a short break.",
+      "## 👑 The 1,000 club\nNew member tonight: {who}. Dress code: tired eyes.",
+      "🗓️ {who} put in **1,000 activity** today. That's not a day's work, that's a week's."
     ],
 
     rush3: [
@@ -651,7 +696,14 @@ function reporter() {
       "📉 Everyone else's rank: down. {who}: **+{n} levels** today. Coincidence?",
       "### 🚀 +{n} today\n{who} is in a hurry. We're not asking why.",
       "🏎️ **+{n} levels** today. {who} just passed you on the inside. Wave!",
-      "🧗 {who} is taking the levels three at a time: **+{n}** today."
+      "🧗 {who} is taking the levels three at a time: **+{n}** today.",
+      "🪜 {who} skipped a few steps today: **+{n} levels**.",
+      "⏩ Fast-forward button found. {who}: **+{n} levels** today.",
+      "🍀 Lucky day or pure grind? {who} is **+{n} levels** today. (It's the grind.)",
+      "🎢 Up, up, up. {who} has **+{n} levels** today and the ride isn't over.",
+      "> \"Didn't you just level up?\"\n> \"Again,\" said {who}. **+{n} today.**",
+      "🧭 {who} found a shortcut: **+{n} levels** today. Not sharing it, apparently.",
+      "🎒 Pack light, climb fast. {who}: **+{n} levels** today."
     ],
     rush5: [
       "🚨💥 **LEVEL EXPLOSION** 💥🚨\n{who} just blasted through **+{n} LEVELS** today! 🚀🚀🚀 Somebody call the fire department! 🔥🧯",
@@ -661,7 +713,12 @@ function reporter() {
       "## 🕵️ Investigation opened\n{who} gained **+{n} levels** in one day. Nobody saw a thing. Nobody ever does.",
       "🌪️ A level tornado has been spotted over {who}: **+{n} today**. Secure your rankings.",
       "> \"How many levels did you get today?\"\n> \"Yes,\" said {who}. **(+{n})**",
-      "🏁 Race's over, everyone. {who} did **+{n} levels** today and is already asking what's next."
+      "🏁 Race's over, everyone. {who} did **+{n} levels** today and is already asking what's next.",
+      "# 🚀 +{n}\nThat's {who}'s levels today. Houston, we have a grinder.",
+      "🧯 Fire department's on the way: {who} burned through **+{n} levels** today.",
+      "🎬 Montage music, please. {who} did **+{n} levels** in one day.",
+      "🦅 {who} isn't climbing anymore, they're flying: **+{n} levels** today.",
+      "📈 {who}'s chart today is a straight line up. **+{n} levels.**"
     ],
 
     streak7: [
@@ -669,14 +726,19 @@ function reporter() {
       "📅 **One full week** at 100+ for {who}! That's a habit now. A beautiful one. 🔥",
       "🗓️ 7 days, 7 times 100+. {who} clocks in like the rent is due.",
       "🔥 {who} has a **7-day streak**. The couch is starting to file missing person reports. 🛋️",
-      "### 🔥 Week one: done\n{who} has hit 100+ for **7 days straight**. Don't break the chain!"
+      "### 🔥 Week one: done\n{who} has hit 100+ for **7 days straight**. Don't break the chain!",
+      "🧱 Seven days, seven bricks. {who} hit 100+ **every day this week**. 🔥",
+      "⏰ Like clockwork: {who} has done 100+ **7 days in a row**. 🔥",
+      "🌅 Seven sunrises, seven 100s. Well done, {who}! 🔥"
     ],
     streak14: [
       "🔥🔥 {who} — **14 days in a row** at 100+! Two weeks of pure grind! 💪",
       "📆 **Two weeks straight** at 100+! {who} doesn't take days off, days take {who} off. 🔥",
       "🧱 14 days. Brick by brick, {who} is building something. Possibly an empire.",
       "🔥🔥 **14-day streak** for {who}! Family's starting to whisper about it. In a good way.",
-      "## 🔥🔥 14 in a row\n{who} is making the rest of us look like we're on vacation. 🏖️"
+      "## 🔥🔥 14 in a row\n{who} is making the rest of us look like we're on vacation. 🏖️",
+      "🔥🔥 Fourteen days, not one miss. {who} is on a **14-day streak** at 100+.",
+      "🗓️ Half a month of 100+ days from {who}. Keep the fire going. 🔥🔥"
     ],
     streak30: [
       "🔥🔥🔥 **30-DAY STREAK!** 🔥🔥🔥\n{who} hit 100+ every single day for a month! Absolute legend! 🏆👑",
@@ -718,7 +780,11 @@ function reporter() {
       "🏆 Hold my cannoli: {who} just set a new all-time best with **{ap} AP**! 🍰",
       "## 🗿 All-time best: {ap} AP\nCongratulations to {who}, and our condolences to the old record.",
       "⚰️ Here lies the old record. Killed today by {who} with **{ap} AP**. It didn't see it coming.",
-      "🥇 {who} just did what no one here has done: **{ap} AP** in one day! New family record! 🔥"
+      "🥇 {who} just did what no one here has done: **{ap} AP** in one day! New family record! 🔥",
+      "🏅 Old record: gone. New record: **{ap} AP** by {who}. Take a bow.",
+      "📈 {who} just went higher than anyone in the family ever has: **{ap} AP** today!",
+      "🧨 Record blown up by {who}: **{ap} AP** today. Somebody sweep up the pieces.",
+      "> \"What's the family record?\"\n> \"**{ap} AP**. {who}. Today.\""
     ],
 
     overtake: [
@@ -795,7 +861,11 @@ function reporter() {
       "🍝 {who} donated **{gold} gold**. That buys a lot of meatballs. Thank you! 🙏",
       "💼 A small briefcase from {who} arrived: **{gold} gold**. Much appreciated!",
       "🤝 **{gold} gold** from {who}. That's what family is for.",
-      "🐷 The piggy bank says thank you to {who} for **{gold} gold**! 🪙"
+      "🐷 The piggy bank says thank you to {who} for **{gold} gold**! 🪙",
+      "🙏 {who} sent **{gold} gold** to the treasury. Every coin counts. Thank you!",
+      "🍷 A toast to {who} for **{gold} gold** in the treasury. Salute! 🥂",
+      "🧺 {who} filled the basket: **{gold} gold**. Thank you!",
+      "📥 Received: **{gold} gold** from {who}. The family says grazie. 🤌"
     ],
     don2: [
       "💎 {who} donated **{gold} gold** to the family treasury! That's huge, thank you! 🙌🔥",
@@ -825,14 +895,24 @@ function reporter() {
       "🔔 Last orders in **{time}**! Reset at {reset}. Still thirsty for activity:",
       "📞 This is your friendly reminder. Friendly, for now. **{time} left** until {reset}:",
       "🚧 The door closes in **{time}** (reset {reset}). Get those 100 in:",
-      "> \"It's nothing personal, it's activity.\"\n**{time} left**, reset {reset}. Still under 100:"
+      "> \"It's nothing personal, it's activity.\"\n**{time} left**, reset {reset}. Still under 100:",
+      "🫖 Gentle nudge from the family: **{time} left** (reset {reset}). Still under 100:",
+      "🎬 Final act in **{time}** (reset {reset}). Still waiting for their entrance:",
+      "🧮 Vinnie's counting. **{time} left** until {reset}. Not at 100 yet:",
+      "🚂 The last train leaves at {reset}, that's **{time}** from now. Still on the platform:",
+      "🔔 The bell rings in **{time}** ({reset}). Still under 100:",
+      "📝 Homework check. Due at {reset}, **{time}** to go. Still missing their 100:"
     ],
     eveFew: [
       "🎯 So close! Nearly everyone made it. **{time} left** (reset {reset}) and just these still need 100:",
       "👀 The whole family is looking at you. **{time} left** (reset {reset}):",
       "🏁 One last push and the whole family's at 100. **{time} left** (reset {reset}):",
       "🕯️ It all comes down to this. **{time} left** (reset {reset}). No pressure. Lots of pressure:",
-      "🔦 The spotlight is on these last few. **{time} left** until {reset}:"
+      "🔦 The spotlight is on these last few. **{time} left** until {reset}:",
+      "🥇 Almost a perfect day. **{time} left** (reset {reset}), and only these are missing:",
+      "🧩 Just a few pieces left. **{time}** until {reset}:",
+      "🏃 The finish line is right there. **{time} left** (reset {reset}):",
+      "🔍 We checked the whole family. Only these are under 100. **{time} left** (reset {reset}):"
     ],
     eveTail: [
       "Today's activity decides tomorrow's family bonus. Let's go! 💪",
@@ -842,7 +922,12 @@ function reporter() {
       "Do it for the family. Do it for the bonus. Do it so this bot stops naming you. 🤖",
       "A little activity now, a bigger family bonus tomorrow. That's the deal. 🤝",
       "Nobody's getting whacked over this. Probably. Just get the 100. 😇",
-      "Go on. It'll take less time than reading all of these reminders. ⏰"
+      "Go on. It'll take less time than reading all of these reminders. ⏰",
+      "A few minutes of play is all it takes. Go on. 💪",
+      "Every 100 counts toward tomorrow's family bonus. 🤝",
+      "The family carries each other. Today it's your turn. 🫡",
+      "Get it done and the bot leaves you alone. Promise. 🤖",
+      "Nonna has a wooden spoon and isn't afraid to use it. 🥄"
     ],
     eveAll: [
       "🎉 **Everyone has reached 100 activity today!** What a family! 💯",
@@ -850,7 +935,10 @@ function reporter() {
       "🥂 Not one name on the list tonight. **Everyone made 100!** Drinks on the house. 🍾",
       "🤖 I had a whole speech ready and nobody needs it. **Everyone's at 100!** I'm so proud. 💯",
       "📋 The list is empty. The boss is smiling. That's scarier, but still: **everyone hit 100!** 🎩",
-      "🏆 **100/100 from the whole family today!** Other families are taking notes. 🗒️"
+      "🏆 **100/100 from the whole family today!** Other families are taking notes. 🗒️",
+      "🎯 Full house! **Everyone made 100 today.** Tomorrow's bonus is in the bag. 💼",
+      "🫡 Roll call complete: **everyone hit 100**. Proud of this family.",
+      "## 💯 Clean sheet\nEvery single member hit 100 today. That's how it's done."
     ],
 
     boostOn: [
@@ -860,12 +948,16 @@ function reporter() {
       "⛽ The tank is full: **+{pct}% {name} boost** until {until}. Floor it! 🏎️",
       "🤌 Courtesy of the treasury: **+{pct}% {name}** for all of us until {until}. Don't waste it!",
       "📣 Attention family! **+{pct}% {name} boost** is on until {until}. If you're reading this, you're late. 🏃",
-      "🍝 Double helpings! **+{pct}% {name} boost** until {until}. Grind now, sleep later. 😴"
+      "🍝 Double helpings! **+{pct}% {name} boost** until {until}. Grind now, sleep later. 😴",
+      "🧪 Fresh from the lab: **+{pct}% {name}** for everyone until {until}. 🚀",
+      "💸 The treasury paid, you profit: **+{pct}% {name}** until {until}. Go!",
+      "🔋 Fully charged: **+{pct}% {name} boost** for the whole family until {until}. ⚡"
     ],
 
     signHead: [
       "📣 **War sign-up reminder**", "📣 **Who's in?** War sign-ups are open", "📋 **The list is looking short**", "🔔 **Roll call for the next war**",
-      "🚗 **There's still room in the car**", "🫵 **The family wants you**", "### 📣 War sign-ups: you know who you are"
+      "🚗 **There's still room in the car**", "🫵 **The family wants you**", "### 📣 War sign-ups: you know who you are",
+      "🎟️ **There are still tickets for the next war**", "🪖 **Suit up: war sign-ups are open**", "📝 **Names on the list, please**"
     ],
     signTail: [
       "Register on the Family tab in the game. Every fighter counts! 💪",
@@ -873,7 +965,9 @@ function reporter() {
       "Family tab, one button. We'll wait. Not for long. ⏰",
       "Register on the Family tab. Nonna is watching. 👵",
       "Family tab → Register. Empty seats don't win wars. 💺",
-      "Register on the Family tab before the bot starts using your full name. 😇"
+      "Register on the Family tab before the bot starts using your full name. 😇",
+      "Family tab → Register. See you on the battlefield. ⚔️",
+      "One click on the Family tab and you're in. Bring friends. 🫡"
     ],
 
     awardsHead: [
@@ -885,13 +979,13 @@ function reporter() {
     ]
   };
   var CARD_CHANCE = 0.3, CARD_COLORS = [0xee5d58, 0xffbf30, 0x4db2ff, 0x93d36d, 0xb06cff, 0xff7ac6, 0x2fd6c3];
-  // A line from LINES[key], with no recent repeats: about half the pool has to go by before a line can come back.
+  // A line from LINES[key], with no recent repeats: about two thirds of the pool has to go by before a line can come back.
   function say(key, vars) {
     var pool = LINES[key], seen = {}, text;
     try { seen = JSON.parse(localStorage.getItem("syn-lines")) || {}; } catch (e) {}
     var recent = (seen[key] || []).filter(function (i) { return i < pool.length; }), open = pool.map(function (x, i) { return i; }).filter(function (i) { return recent.indexOf(i) < 0; });
     var pick = open[Math.floor(Math.random() * open.length)];
-    seen[key] = recent.concat([pick]).slice(-Math.floor(pool.length / 2));
+    seen[key] = recent.concat([pick]).slice(-Math.floor(pool.length * 2 / 3));
     try { localStorage.setItem("syn-lines", JSON.stringify(seen)); } catch (e) {}
     text = pool[pick];
     Object.keys(vars || {}).forEach(function (k) { text = text.split("{" + k + "}").join(vars[k]); });
