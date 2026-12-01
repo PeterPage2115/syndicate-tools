@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.45.2
+// @version      2.46.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,14 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.45.2";
+  var VERSION = "2.46.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.46.0": [
+      "Members who leave and come back within 14 days keep everything: their history, trend, streaks, activity tags and war attendance carry on from their first join instead of starting over (the game gives them a new join date). The trend shows when they came back.",
+      "Their activity points from before they left are added back to today and yesterday, since the game restarts those counters on rejoining.",
+      "The leadership chat says \"came back to the family\" instead of \"joined\" for them. Gone longer than 14 days counts as a fresh start. Kane's earlier days are visible again."
+    ],
     "2.45.2": [
       "Families tab: Activity no longer says we're #1 when we're simply the only family with numbers (the game shows activity points only for our own members). It now compares the family XP each family gains per day, which fills in when you load again 6 or more hours after the first load. Until then it shows – and says from when."
     ],
@@ -453,13 +458,67 @@ function reporter() {
     return best;
   }
   function members(fam) {
+    var st = staysNow(), td = dayKey(Date.now()), yd = dayKey(Date.now() - DAY);
     return fam.members.map(function (m) {
-      return {
+      var o = {
         id: String(m.userId != null ? m.userId : m.name), name: String(m.name || "?"), level: +m.level || 0,
         yesterday: +m.yesterday || 0, today: +m.today || 0, gold: +m.donatedGold || 0, online: !!m.online, rank: m.rank || "",
         joinedAt: m.joinedAt ? +new Date(m.joinedAt) || 0 : 0, spec: m.spec || "", pos: +m.position || 0 // pos = place in the game's player ranking (honor), 1 = best
       };
+      // A member who left and came back within REJOIN_DAYS: the game restarts their join date and activity counters, so their
+      // first join counts (their history stays visible) and the points from before they left are added back (see trackStays).
+      o.gameJoinedAt = o.joinedAt; o.gameToday = o.today; o.gameYesterday = o.yesterday;
+      var r = st[o.id];
+      if (r && r.back && r.back === o.joinedAt) {
+        o.backAt = r.back; o.goneAt = r.gone || r.back;
+        if (r.first < o.joinedAt) { o.joinedAt = r.first; }
+        var b = r.reset && r.before;
+        if (b && b.day === td) { o.today += b.today; o.yesterday += b.yesterday; }
+        else if (b && b.day === yd) { o.yesterday += b.today; }
+      }
+      return o;
     });
+  }
+  // Each member's stay in the family, kept for good (a few bytes each), also after they leave:
+  // s.stays = {id: {first: first join, seen: last seen in the family, ap: {day, today, yesterday} as last seen,
+  //   back: the game's join time when they came back, gone: when they were last seen before that, before: ap from before leaving,
+  //   reset: true when the game had restarted their activity counters}}.
+  var REJOIN_DAYS = 14, staysCache = null;
+  function staysNow() { if (!staysCache) { staysCache = load().stays || {}; } return staysCache; }
+  function trackStays(fam, at) {
+    var s = load(), st = s.stays || {}, changed = !s.stays, td = dayKey(at);
+    (fam.members || []).forEach(function (raw) {
+      var id = String(raw.userId != null ? raw.userId : raw.name), j = raw.joinedAt ? +new Date(raw.joinedAt) || 0 : 0;
+      var ap = { day: td, today: +raw.today || 0, yesterday: +raw.yesterday || 0 }, r = st[id];
+      if (!r) { r = st[id] = firstStay(s, id, j, at); changed = true; }
+      else if (j && j > r.first + 60000 && j !== r.back && j > r.seen - 60000) {
+        // The game's join time moved past when we last saw them: they left and came back.
+        if (j - r.seen <= REJOIN_DAYS * DAY) {
+          var b = r.ap || null;
+          r.back = j; r.gone = r.seen; r.before = b;
+          r.reset = !!b && (b.day === td ? ap.today < b.today || ap.yesterday < b.yesterday : b.day === dayKey(at - DAY) ? ap.yesterday < b.today : false);
+        } else { r = st[id] = { first: j, seen: at }; } // gone too long: a fresh start
+        changed = true;
+      }
+      if (at - r.seen > 5 * 60000 || !r.ap || r.ap.day !== td || r.ap.today !== ap.today) { r.seen = Math.max(r.seen, at); r.ap = ap; changed = true; }
+    });
+    if (changed) { s.stays = st; save(s); staysCache = st; }
+  }
+  // A member seen for the first time by this tracking: when the saved history already has them on days shortly before the game's
+  // join time, they came back after a short absence, and the stay counts from the first day of that earlier run.
+  // Days without saved history are skipped; a saved day without them ends the run. The day right before the join day counts
+  // only with points, since someone who joined just after the reset is saved under it too (with 0).
+  function firstStay(s, id, j, at) {
+    var r = { first: j || at, seen: at }, hist = s.hist || {}, found = 0;
+    if (!j) { return r; }
+    for (var day = dayStart(j) - DAY; j - day <= 70 * DAY; day -= DAY) {
+      var h = hist[dayKey(day)], e = h && h[id];
+      if (!h) { if (!found && j - day > REJOIN_DAYS * DAY) { break; } continue; }
+      if (e && (+e.ap > 0 || day < dayStart(j) - DAY)) { found = day; continue; }
+      if (found || j - day > REJOIN_DAYS * DAY) { break; }
+    }
+    if (found) { r.first = found; r.back = j; r.gone = j; }
+    return r;
   }
   function snapshot(list) {
     var o = {};
@@ -939,7 +998,9 @@ function reporter() {
     var s = load(), day = dayKey(mid - 1), had = s.hist && s.hist[day], rec = {};
     members(last.fam).forEach(function (m) {
       var was = had && had[m.id];
-      rec[m.id] = { n: m.name, ap: m.yesterday, lv: was ? was.lv : m.level, g: was ? was.g : m.gold };
+      // Someone who came back since that day started: the game restarted their counter, so the points saved before stay if higher.
+      var ap = m.backAt && m.backAt >= mid - DAY && was ? Math.max(+was.ap || 0, m.yesterday) : m.yesterday;
+      rec[m.id] = { n: m.name, ap: ap, lv: was ? was.lv : m.level, g: was ? was.g : m.gold };
     });
     if (had && JSON.stringify(had) === JSON.stringify(rec)) { return; }
     s.hist = s.hist || {};
@@ -1418,7 +1479,8 @@ function reporter() {
     var oldRoster = s.roster, oldIdle = JSON.parse(JSON.stringify(s.idleSaid || {}));
     list.forEach(function (m) {
       if (oldRoster[m.id]) { return; }
-      lines.push("➕ **" + md(m.name) + "** joined the family (level " + m.level + ").");
+      lines.push(m.backAt ? "↩️ **" + md(m.name) + "** came back to the family (level " + m.level + (m.backAt - m.goneAt > 60000 ? ", gone " + span(m.backAt - m.goneAt) : "") + "). Their history and stats carry on."
+        : "➕ **" + md(m.name) + "** joined the family (level " + m.level + ").");
       s.joinSeen = s.joinSeen || {}; s.joinSeen[m.id] = Date.now(); changed = true; // for the war attendance, if the game doesn't say
     });
     Object.keys(oldRoster).forEach(function (id) { if (!(id in now)) { lines.push("➖ **" + md(oldRoster[id]) + "** left the family."); } });
@@ -3255,7 +3317,10 @@ function reporter() {
   var WAR_WAIT_HOURS = 12, WAR_PREP_HOURS = 10;
   function declaredAt(w) { return +new Date(w.declaredAt || w.createdAt || 0) || startOf(w) - WAR_PREP_HOURS * HOUR; }
   function joinTime(s, m) { return m.joinedAt || s.joinSeen && s.joinSeen[m.id] || 0; }
-  function couldFight(s, m, at) { var j = joinTime(s, m); return !j || j + WAR_WAIT_HOURS * HOUR <= at; } // unknown join time: counted
+  function couldFight(s, m, at) {
+    if (m.backAt && at >= m.goneAt && at < m.backAt + WAR_WAIT_HOURS * HOUR) { return false; } // away, or back too recently
+    var j = joinTime(s, m); return !j || j + WAR_WAIT_HOURS * HOUR <= at; // unknown join time: counted
+  }
   function recordFought(s, fam, w, us) {
     var ids = [], auto = [];
     us.forEach(function (x) { var m = fighterMember(fam, x), to = x.auto ? auto : ids; if (m && to.indexOf(m.id) < 0) { to.push(m.id); } });
@@ -4873,6 +4938,7 @@ function reporter() {
       + (a && a.wars ? fact("Wars", a.fought + "/" + a.wars) : "")
       + (m.pos ? fact("Honor rank", "#" + m.pos + (rank && rank.pos < m.pos ? " (best #" + rank.pos + ")" : "")) : "")
       + (m.joinedAt ? fact("Joined", shortDay(m.joinedAt).replace(/^\w+ /, "")) : "")
+      + (m.backAt ? fact("Came back", shortDay(m.backAt).replace(/^\w+ /, "")) : "")
       + "</div>";
   }
 
@@ -6875,7 +6941,7 @@ function reporter() {
       var d = last.query.state.data, fam = d && (Array.isArray(d.members) ? d : d.family);
       if (fam && Array.isArray(fam.members)) { fresh = { fam: fam, at: last.query.state.dataUpdatedAt, query: last.query }; }
     }
-    if (fresh) { last = fresh; trackDay(members(fresh.fam), fresh.at); }
+    if (fresh) { last = fresh; trackStays(fresh.fam, fresh.at); trackDay(members(fresh.fam), fresh.at); }
     newSeason();
     if (!MEMBER) { newIds(); }
     recordHistory();
