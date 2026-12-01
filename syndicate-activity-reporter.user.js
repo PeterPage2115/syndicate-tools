@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.43.5
+// @version      2.44.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.43.5";
+  var VERSION = "2.44.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.44.0": [
+      "War planner: families we can't attack right now are hidden, following the game's new rules of 1 Dec. A family we attacked in the last 24 hours comes back by itself once the 24 hours are up (a cancelled war doesn't count). A family where nobody can defend anymore is hidden too. A short note under the list says who is hidden and why, and the post to the leadership chat lists them apart."
+    ],
     "2.43.5": [
       "Gang war: after the game's update of 30 Nov, the small map in the bottom right corner (to switch regions) was hidden under the panel. It sits at the visible edge of the game again."
     ],
@@ -2085,7 +2088,10 @@ function reporter() {
           var by = wars(r, "defenses"), on = wars(r, "attacks");
           return {
             id: r.f.id, name: r.f.name, rank: r.rank, level: r.page && typeof r.page.level === "number" ? r.page.level : r.f.level, honor: r.f.honor,
-            members: r.f._count && r.f._count.members || r.sum && r.sum.members, attacked: by.length > 0, attackedBy: by, freeAt: by.length ? freeAt(r) : 0, attacking: on.length > 0, attackingOn: on, sum: r.sum
+            members: r.f._count && r.f._count.members || r.sum && r.sum.members, attacked: by.length > 0, attackedBy: by, freeAt: by.length ? freeAt(r) : 0, attacking: on.length > 0, attackingOn: on, sum: r.sum,
+            // The game's own answer to "can we declare war on them?" (since 1 Dec 2026): the reason its Attack button is greyed
+            // out (we attacked them in the last 24 hours, nobody there can defend, …), "" when it isn't, null when unknown.
+            blocked: r.page && r.page.warDeclaration ? String(r.page.warDeclaration.blocked || "") : null
           };
         })
       };
@@ -2096,11 +2102,34 @@ function reporter() {
     var sc = s.scan;
     if (!sc) { return []; }
     // busy: still under attack. A family whose battle time has passed since the scan counts as free again.
+    // locked: we can't declare war on them at all right now (reason text), so the planner hides them. Our own attack on them in
+    // the last 24 hours is read live from our war list (so it counts right after "Attack now", and ends on time without a new
+    // scan); any other reason comes from the game at scan time. A reason left over from an attack whose 24 hours are up is dropped.
+    var now = Date.now();
     return sc.list.map(function (t) {
+      var cool = coolUntil(t.id);
       t.ratio = t.sum && t.sum.strength ? sc.us.strength / t.sum.strength : null;
-      t.busy = t.attacked && !(t.freeAt && t.freeAt <= Date.now());
+      t.busy = t.attacked && !(t.freeAt && t.freeAt <= now);
+      t.cool = cool > now ? cool : 0;
+      t.locked = t.cool ? "we attacked them less than 24 hours ago, again " + inTime(t.cool) : t.blocked && !t.attacked && !cool ? t.blocked : "";
       return t;
-    }).sort(function (a, b) { return (a.busy - b.busy) || ((b.ratio || 0) - (a.ratio || 0)); });
+    }).sort(function (a, b) { return (!!a.locked - !!b.locked) || (a.busy - b.busy) || ((b.ratio || 0) - (a.ratio || 0)); });
+  }
+  // Since 1 Dec 2026 a family can attack the same family only once every 24 hours (a cancelled war doesn't count).
+  // When that ends for family id, from our latest attack on them, or 0 when we haven't attacked them.
+  var REATTACK_HOURS = 24;
+  function coolUntil(id) {
+    if (!last || !last.fam) { return 0; }
+    return warsOf(last.fam).filter(function (w) { return w.attackerId === last.fam.id && String(w.defenderId) === String(id) && w.status !== "cancelled"; })
+      .reduce(function (a, w) { return Math.max(a, declaredAt(w) + REATTACK_HOURS * HOUR); }, 0);
+  }
+  // The families we can't attack right now, for the note under the planner.
+  function lockedHtml(list) {
+    var locked = list.filter(function (t) { return t.locked; });
+    if (!locked.length) { return ""; }
+    return "<div class='st'>🔒 Hidden, can't be attacked right now: " + locked.map(function (t) {
+      return "<b>#" + t.rank + " " + esc(t.name) + "</b> (" + esc(t.locked) + ")";
+    }).join(" · ") + "</div>";
   }
   // The planner's view settings, s.planView = {show: "all" | "ready" | "busy", sort: "best" | "win" | "free"}.
   // best: ready targets first, then by win chance · win: win chance only · free: soonest attackable first (ready ones at the top).
@@ -2110,7 +2139,7 @@ function reporter() {
   }
   function plannerRows(s) {
     var v = planView(s), freeKey = function (t) { return !t.busy ? 0 : t.freeAt || Infinity; };
-    var list = targets(s).filter(function (t) { return v.show === "all" || (v.show === "ready") === !t.busy; });
+    var list = targets(s).filter(function (t) { return !t.locked && (v.show === "all" || (v.show === "ready") === !t.busy); });
     if (v.sort === "win") { list.sort(function (a, b) { return (b.ratio || 0) - (a.ratio || 0); }); }
     if (v.sort === "free") { list.sort(function (a, b) { return freeKey(a) - freeKey(b) || (b.ratio || 0) - (a.ratio || 0); }); }
     return list;
@@ -2123,7 +2152,8 @@ function reporter() {
   function postPlanner() {
     var s = load(), sc = s.scan;
     if (!s.webhook || !sc) { return Promise.resolve(); }
-    var list = targets(s), open = list.filter(function (t) { return !t.busy; }), busyOnes = list.filter(function (t) { return t.busy; });
+    var all = targets(s), list = all.filter(function (t) { return !t.locked; }), lockedOnes = all.filter(function (t) { return t.locked; });
+    var open = list.filter(function (t) { return !t.busy; }), busyOnes = list.filter(function (t) { return t.busy; });
     var line = function (t) {
       var c = t.ratio ? chance(s, t.ratio) : null, r = t.ratio ? rating(t.ratio, c) : ["⚪", "unknown"];
       return "`#" + t.rank + "` " + r[0] + " **" + md(t.name) + "** — " + (c != null ? "~" + c + "% (" + t.ratio.toFixed(2) + "×)" : "?")
@@ -2132,6 +2162,8 @@ function reporter() {
     var text = open.map(line).join("\n") + (busyOnes.length ? "\n\n🚫 **Already under attack** (attackable again after their battle):\n" + busyOnes.slice().sort(function (a, b) { return (a.freeAt || Infinity) - (b.freeAt || Infinity); }).map(function (t) {
       var by = (t.attackedBy || []).filter(function (n) { return n !== "?"; });
       return "`#" + t.rank + "` " + md(t.name) + (by.length ? " (by " + md(by.join(", ")) + ")" : "") + (t.freeAt ? " · free <t:" + Math.round(t.freeAt / 1000) + ":R>" : "");
+    }).join("\n") : "") + (lockedOnes.length ? "\n\n🔒 **Can't be attacked right now:**\n" + lockedOnes.map(function (t) {
+      return "`#" + t.rank + "` " + md(t.name) + " · " + (t.cool ? "we attacked them, again <t:" + Math.round(t.cool / 1000) + ":R>" : md(t.locked));
     }).join("\n") : "");
     return postFor("planner", s.webhook, {
       username: "Syndicate Wars", allowed_mentions: { parse: [] },
@@ -5209,7 +5241,7 @@ function reporter() {
       + (sc && s.webhook ? "<button type='button' data-postplan>Post to leadership chat</button>" : "")
       + (sc ? "<span class='idle'>Scanned " + clock(sc.at) + (Date.now() - sc.at > 3600000 ? " (over an hour ago, scan again before deciding)" : "") + "</span>" : "") + "</div>";
     if (sc) {
-      var v = planView(s), all = targets(s), ready = all.filter(function (t) { return !t.busy; }).length, rows = plannerRows(s);
+      var v = planView(s), every = targets(s), all = every.filter(function (t) { return !t.locked; }), ready = all.filter(function (t) { return !t.busy; }).length, rows = plannerRows(s);
       h += "<div class='row filters'><span class='seg'>" + [["all", "All", all.length], ["ready", "Ready", ready], ["busy", "Not ready", all.length - ready]].map(function (o) {
         return "<button type='button' data-pshow='" + o[0] + "' class='" + (v.show === o[0] ? "on" : "") + "'>" + o[1] + " (" + o[2] + ")</button>";
       }).join("") + "</span><span class='seg'>" + [["best", "Best target"], ["win", "Win %"], ["free", "Free soonest"]].map(function (o) {
@@ -5234,7 +5266,7 @@ function reporter() {
           + "<td>" + (t.honor || 0).toLocaleString("en-US") + "</td><td title='Their strength " + (t.sum ? t.sum.strength.toLocaleString("en-US") : "?") + (t.ratio ? ", we are " + t.ratio.toFixed(2) + "× as strong" : "") + "'>" + r[0] + " "
           + (c != null ? (learned(s) ? "" : "~") + c + "%" : "?") + "</td></tr>";
       });
-      h += "</tbody></table><div class='st'>"
+      h += "</tbody></table>" + lockedHtml(every) + "<div class='st'>"
         + "🟢 65%+ · 🟡 40–65% · 🔴 under 40%. "
         + "Strength counts every member by level, since who registers isn't known. 🔍 Gear plays the war out with everyone's real gear instead, weakest fighters first like the game. "
         + (learned(s) ? "Percentages are learned from " + lessonsNote(s) + "." : "~ = rough guess from levels (1.3× stronger ≈ 63%, 2× ≈ 80%) until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far), then learned from our results.") + "</div>";
