@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.44.0
+// @version      2.44.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.44.0";
+  var VERSION = "2.44.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.44.1": [
+      "War planner: while our own attack is being prepared, the other families are no longer hidden, so the next target can be planned before our battle. Only families we attacked in the last 24 hours, or that the game blocks for good, stay hidden."
+    ],
     "2.44.0": [
       "War planner: families we can't attack right now are hidden, following the game's new rules of 1 Dec. A family we attacked in the last 24 hours comes back by itself once the 24 hours are up (a cancelled war doesn't count). A family where nobody can defend anymore is hidden too. A short note under the list says who is hidden and why, and the post to the leadership chat lists them apart."
     ],
@@ -2111,7 +2114,10 @@ function reporter() {
       t.ratio = t.sum && t.sum.strength ? sc.us.strength / t.sum.strength : null;
       t.busy = t.attacked && !(t.freeAt && t.freeAt <= now);
       t.cool = cool > now ? cool : 0;
-      t.locked = t.cool ? "we attacked them less than 24 hours ago, again " + inTime(t.cool) : t.blocked && !t.attacked && !cool ? t.blocked : "";
+      // "An attack or defense is already being prepared" is about OUR war in preparation (one at a time), the same for every
+      // family: it never hides one, so the next target can be planned while our attack runs (the top of the planner says it).
+      var game = t.blocked && !t.attacked && !cool ? t.blocked : "";
+      t.locked = t.cool ? "we attacked them less than 24 hours ago, again " + inTime(t.cool) : /prepar/i.test(game) ? "" : game;
       return t;
     }).sort(function (a, b) { return (!!a.locked - !!b.locked) || (a.busy - b.busy) || ((b.ratio || 0) - (a.ratio || 0)); });
   }
@@ -5259,8 +5265,7 @@ function reporter() {
           + (t.busy ? " <span class='idle' title='Already under attack" + byText + ": it can&#39;t be attacked until that battle is fought'>under attack" + byText + "</span>"
             + (t.freeAt ? " <span class='free'>⏳ free " + inTime(t.freeAt) + "</span>" : "")
             : t.attacked ? " <span class='free now'>✅ free since " + clock(t.freeAt) + "</span>"
-            : t.attacking ? " <span class='idle'>attacking" + (on && on !== "?" ? " " + esc(on) : "") + "</span>" : "")
-          + (!mayDeclare || ours.length || t.busy ? "" : " <button type='button' class='inv' data-attacknow='" + esc(t.id) + "'" + (attackBusy ? " disabled" : "") + ">⚔️ Attack now</button>")
+            : t.attacking ? " <span class='idle'>attacking" + (on && on !== "?" ? " " + esc(on) : "") + "</span>" : "")          + (!mayDeclare || ours.length || t.busy ? "" : " <button type='button' class='inv' data-attacknow='" + esc(t.id) + "'" + (attackBusy ? " disabled" : "") + ">⚔️ Attack now</button>")
           + gearHtml(s, "fam", t.id, "Gear") + "</td>"
           + "<td>" + (t.level || "?") + "</td><td>" + (t.members || "?") + "</td><td>" + (t.sum ? t.sum.avg : "?") + "</td><td>" + (t.sum ? t.sum.top5 : "?") + "</td>"
           + "<td>" + (t.honor || 0).toLocaleString("en-US") + "</td><td title='Their strength " + (t.sum ? t.sum.strength.toLocaleString("en-US") : "?") + (t.ratio ? ", we are " + t.ratio.toFixed(2) + "× as strong" : "") + "'>" + r[0] + " "
