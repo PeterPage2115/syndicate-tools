@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.45.0
+// @version      2.45.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.45.0";
+  var VERSION = "2.45.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.45.1": [
+      "Families tab: click a family's name to open its page in the game."
+    ],
     "2.45.0": [
       "New 🏆 Families tab: the game's top 10 or top 25 families side by side, with each family's level and XP, all their players' levels added up (and the average level), and their activity yesterday and today. The boxes at the top show where we stand on each. Our family is always included, also when we're further down.",
       "It only loads when you click Load ranking (about 10 to 25 seconds). Load it again 6 or more hours later and it also shows how much XP each family gained per day, the fairest way to compare activity."
@@ -414,10 +417,17 @@ function reporter() {
   }
   // Links inside the panel open through the game's own router (it registers itself as __TSR_ROUTER__), like the game's
   // links do, so the page doesn't reload and bookmarklets such as the Mission Reader keep running. Plain navigation if it's missing.
+  // A query string goes to the router as a search object, numbers as numbers (the game's family page wants familyId as one).
   function gameNavigate(href) {
     var r = window.__TSR_ROUTER__;
     if (r && typeof r.navigate === "function") {
-      try { var p = r.navigate({ to: href }); if (p && p.catch) { p.catch(function () { location.href = href; }); } return; } catch (e) {}
+      try {
+        var q = href.indexOf("?"), opts = { to: q < 0 ? href : href.slice(0, q) };
+        if (q >= 0) {
+          opts.search = {};
+          new URLSearchParams(href.slice(q + 1)).forEach(function (v, k) { opts.search[k] = /^\d+$/.test(v) ? +v : v; });
+        }
+        var p = r.navigate(opts); if (p && p.catch) { p.catch(function () { location.href = href; }); } return; } catch (e) {}
     }
     location.href = href;
   }
@@ -2255,7 +2265,9 @@ function reporter() {
       + "<th title='Activity points of all members yesterday (a full game day) · under it today so far'>Activity</th></tr></thead><tbody>";
     list.forEach(function (t, i) {
       var tip = t.apYday != null && t.members ? "About " + Math.round(t.apYday / t.members) + " per member yesterday" : "";
-      h += "<tr" + (t.ours ? " class='us'" : "") + "><td>" + (i + 1) + "</td><td><span>" + esc(t.name) + "</span>" + (by !== "rank" ? " <span class='idle'>rank #" + t.rank + "</span>" : "") + "</td>"
+      // The name opens the family's page in the game (ours: our own Family tab).
+      var href = "/game/family?view=home" + (t.ours ? "" : "&familyId=" + encodeURIComponent(t.id));
+      h += "<tr" + (t.ours ? " class='us'" : "") + "><td>" + (i + 1) + "</td><td><a class='who' href='" + href + "' title='Open in the game'>" + esc(t.name) + "</a>" + (by !== "rank" ? " <span class='idle'>rank #" + t.rank + "</span>" : "") + "</td>"
         + "<td>" + (t.level || "?") + "</td>"
         + "<td>" + short(t.xp) + (t.xpDay != null ? "<small>+" + short(Math.max(0, t.xpDay)) + "/day</small>" : "") + "</td>"
         + "<td title='Top 5 average level: " + (t.top5 == null ? "?" : t.top5) + "'>" + num(t.lvSum) + "<small>avg " + (t.lvAvg == null ? "?" : t.lvAvg) + " · " + t.members + " mem</small></td>"

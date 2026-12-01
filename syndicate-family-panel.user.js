@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.45.0
+// @version      2.45.1
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.45.0";
+  var VERSION = "2.45.1";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -92,10 +92,17 @@ function reporter() {
   }
   // Links inside the panel open through the game's own router (it registers itself as __TSR_ROUTER__), like the game's
   // links do, so the page doesn't reload and bookmarklets such as the Mission Reader keep running. Plain navigation if it's missing.
+  // A query string goes to the router as a search object, numbers as numbers (the game's family page wants familyId as one).
   function gameNavigate(href) {
     var r = window.__TSR_ROUTER__;
     if (r && typeof r.navigate === "function") {
-      try { var p = r.navigate({ to: href }); if (p && p.catch) { p.catch(function () { location.href = href; }); } return; } catch (e) {}
+      try {
+        var q = href.indexOf("?"), opts = { to: q < 0 ? href : href.slice(0, q) };
+        if (q >= 0) {
+          opts.search = {};
+          new URLSearchParams(href.slice(q + 1)).forEach(function (v, k) { opts.search[k] = /^\d+$/.test(v) ? +v : v; });
+        }
+        var p = r.navigate(opts); if (p && p.catch) { p.catch(function () { location.href = href; }); } return; } catch (e) {}
     }
     location.href = href;
   }
