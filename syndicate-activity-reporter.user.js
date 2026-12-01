@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.48.0
+// @version      2.49.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.48.0";
+  var VERSION = "2.49.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.49.0": [
+      "Every character now has their own personality: Sean is a fiery Irishman, Velvet Kiss calls everyone darling, Vincenzo talks food and family, Dwayne shouts in capitals, José keeps it tranquilo, Isabel is dry, Mihn speaks in proverbs, Amaya texts from her phone, Akuma reads it all as data, Cookie runs the bar, Carlos made some calls, Katara is always watching and Mr. Woo counts the money. They have their own lines for the main shout-outs and sign off in their own voice. War alerts and the leadership chat sometimes get a word from Agatha, Little Joe, Katara, Dwayne or the Old Man."
+    ],
     "2.48.0": [
       "Discord posts now come from the game's own characters, with their picture: family chat shout-outs from Sean, Velvet Kiss, Vincenzo, José and the rest of the bar, donations from Vincenzo, Mr. Woo, Carlos or Cookie, war alerts from Agatha, Little Joe, Katara or Dwayne, and the leadership chat from the Old Man. The leaderboard stays as it is."
     ],
@@ -983,9 +986,180 @@ function reporter() {
     ]
   };
   var CARD_CHANCE = 0.3, CARD_COLORS = [0xee5d58, 0xffbf30, 0x4db2ff, 0x93d36d, 0xb06cff, 0xff7ac6, 0x2fd6c3];
-  // A line from LINES[key], with no recent repeats: about two thirds of the pool has to go by before a line can come back.
+  // Each character who posts has their own voice. A post picks its character first (speaker), then its lines: from that character's
+  // own lines when they have some for it (OWN_CHANCE of the time), else from the shared LINES, and a sign-off in their voice is
+  // added under it now and then. PERSONA_KEY says which LINES keys a character's own lines stand in for; the {x} are the same.
+  //   Sean: Irish, fiery, "fair play" · Velvet Kiss: sultry, "darling" · Vincenzo: Italian don, food, "capisce?"
+  //   Dwayne: Miami hype, all caps · José: laid back, Spanish · Isabel: dry, sarcastic · Mihn: old proverbs
+  //   Amaya: always on the phone, texting style · Akuma: numbers and data · Cookie: the bartender · Carlos: the fixer, "made some calls"
+  //   Katara: quiet, watching · Mr. Woo: the money man · Agatha: hard, protective · Little Joe: big, few words · Old Man: the godfather
+  var OWN_CHANCE = 0.6;
+  var PERSONA_KEY = { levelLow: "level", levelMid: "level", levelHigh: "level", ap500: "ap500", ap1000: "ap1000", rush3: "rush", rush5: "rush",
+    streak7: "streak", streak14: "streak", streak30: "streak", streak60: "streak", streak100: "streak", record: "record", famLevel: "famLevel",
+    don1: "don", don2: "don", don3: "don", eveHead: "eve", eveFew: "eve", eveAll: "eveAll", boostOn: "boost", overtake: "overtake" };
+  var PERSONA = {
+    "Sean": {
+      sign: ["Fair play. Now back to work. 🍀", "Go on, so! 🍀", "Sláinte! 🍺", "Deadly stuff, that. 🍀", "That's grand, that is. 🍀"],
+      ap500: ["🍀 Fair play to {who}, **500 activity** already! Grand stuff, so it is.", "🍺 {who} is at **500 activity**. I'd buy you a pint, but I'm busy grinding meself."],
+      ap1000: ["🍀 **1,000 activity**?! {who}, you're an absolute weapon. Deadly. DEADLY.", "🍺 Sláinte to {who}! **1,000 activity** today. Somebody pour this legend a pint."],
+      level: ["🍀 **Level {lv}** for {who}! Ah, go on! Fair play to ya.", "🍺 {who} hit **level {lv}**. Grand job. Level {next} next, no slacking now."],
+      rush: ["🍀 {who} is flying today: **+{n} levels**! Mad stuff altogether.", "🏃 **+{n} levels** for {who}. Would ya slow down, you're making the rest of us look bad."],
+      streak: ["🍀 {who}: **{k} days in a row** at 100+. Fair play, that's commitment.", "🍺 A {k}-day streak for {who}. I can't even keep a plant alive that long."],
+      record: ["🍀 NEW RECORD! {who} did **{ap} AP** today. Never seen the like, and I've seen things."],
+      eve: ["🍀 Right, listen up. **{time}** left before the reset ({reset}). These ones still need their 100:"],
+      overtake: ["🍀 Ah, {them}, ya got passed! {who} is **#{rank}** in honor now. Fair play."],
+      famLevel: ["🍀 **{fam}** is **family level {lv}**! Sláinte, everyone, pints all round! 🍺"]
+    },
+    "Velvet Kiss": {
+      sign: ["Kisses, darlings. 💋", "Don't keep me waiting. 💋", "Mmm. I do love a hard worker. 💋", "Stay gorgeous. 💋"],
+      ap500: ["💋 **500 activity**, {who}? Darling, you're spoiling us.", "🌹 {who} is at **500 activity** already. I do love someone who doesn't stop."],
+      ap1000: ["💋 Oh my. **1,000 activity**, {who}. I need to sit down. Someone fan me.", "🌹 **1,000 activity**. {who}, darling, you've made my whole night."],
+      level: ["💋 **Level {lv}**, {who}. It suits you, darling.", "🌹 {who} just reached **level {lv}**. Very attractive. The level, I mean. 💋"],
+      rush: ["💋 **+{n} levels** today, {who}? Slow down, darling. Or don't."],
+      streak: ["🌹 **{k} days in a row** at 100+, {who}. Loyal. I like loyal. 💋"],
+      record: ["💋 A new record, darling: **{ap} AP** from {who}. I'm *very* impressed."],
+      eve: ["💋 Darlings, **{time}** until the reset ({reset}). Don't make me come and find you:"],
+      eveAll: ["💋 Everyone hit 100 today. I'm so proud I could kiss every one of you."],
+      overtake: ["💋 Sorry, {them}. {who} is ahead now, honor rank **#{rank}**. Don't cry, darling."],
+      boost: ["💋 A little gift, darlings: **+{pct}% {name}** until {until}. Use it well."]
+    },
+    "Vincenzo": {
+      sign: ["Capisce? 🤌", "Mangia, mangia! 🍝", "Ahh, bellissimo. 🤌", "Now somebody get me a cannoli. 🍰", "Mamma mia, what a family. 🤌"],
+      ap500: ["🤌 Mamma mia! {who} is at **500 activity** already! Somebody make this one a plate of pasta! 🍝", "🍝 **500 activity**, {who}! You work like my nonna makes meatballs. Nonstop!"],
+      ap1000: ["🤌 MAMMA MIA! **1,000 ACTIVITY**! {who}, come here, let me kiss you on both cheeks! 😘😘", "🍝 **1,000 activity**, {who}! Bellissimo! I'm naming a pasta after you!"],
+      level: ["🤌 **Level {lv}**, {who}! Ahh, they grow up so fast. Bellissimo!", "🍝 {who} reached **level {lv}**! Tonight we eat like kings, capisce?"],
+      rush: ["🤌 **+{n} levels** today, {who}?! Slow down, you'll give me a heart attack! 🍝"],
+      streak: ["🤌 **{k} days in a row** at 100+, {who}! That's loyalty. The family never forgets."],
+      record: ["🤌 MAMMA MIA, A NEW RECORD! **{ap} AP** from {who}! Somebody call my mother!"],
+      don: ["🤌 {who} brings **{gold} gold** to the family! A true friend. Grazie, grazie! 🍝", "💰 **{gold} gold** from {who}. Ahh, generosity. This is what family is, capisce?"],
+      famLevel: ["🤌 **{fam}** is **family level {lv}**! Tonight the whole family eats at my table! 🍝🍷"],
+      boost: ["🤌 **+{pct}% {name}** for everybody until {until}! Don't waste it, or you answer to me. 🍝"]
+    },
+    "Dwayne": {
+      sign: ["BIG MOVES ONLY. 😎", "LET'S GOOOO! 🔥", "STAY HUNGRY. 😎", "MIAMI APPROVED. 🌴😎"],
+      ap500: ["😎 YO, {who} JUST HIT **500 ACTIVITY**!! BIG MOVES!!", "🌴 **500 ACTIVITY** FOR {who}!! I SEE YOU!! 😎🔥"],
+      ap1000: ["😎🔥 ONE. THOUSAND. **1,000 ACTIVITY**. {who} IS DIFFERENT. LET'S GOOOOO!!", "🌴 {who} JUST DID **1,000 ACTIVITY** AND I'M SCREAMING!! 🔥🔥🔥"],
+      level: ["😎 **LEVEL {lv}** FOR {who}!! BIG MOVES!! LEVEL {next} NEXT!!", "🌴 {who} HIT **LEVEL {lv}**. THE GLOW UP IS REAL. 😎"],
+      rush: ["😎 **+{n} LEVELS** IN ONE DAY?! {who} IS ON A MISSION!! 🔥"],
+      streak: ["😎 **{k} DAYS IN A ROW** AT 100+!! {who} DOESN'T TAKE DAYS OFF!! 🔥"],
+      record: ["😎 NEW RECORD!! **{ap} AP**!! {who} JUST BROKE THE GAME!! 🔥🔥"],
+      eve: ["😎 YO! **{time}** TILL THE RESET ({reset})!! THESE PEOPLE STILL NEED THEIR 100:"],
+      overtake: ["😎 OHHH, {who} JUST PASSED {them}!! HONOR RANK **#{rank}**!! SHEEEESH!!"]
+    },
+    "José": {
+      sign: ["¡Vamos, familia! 🌴", "Tranquilo, amigos. 🌴", "Qué bueno, qué bueno. 😌", "Con calma, but every day. 🌴"],
+      ap500: ["🌴 ¡Qué bueno! {who} has **500 activity** already today, amigo.", "😌 **500 activity**, {who}. Tranquilo, but working. I like it."],
+      ap1000: ["🌴 ¡¿**1,000 activity**?! {who}, amigo, take a break, drink something! ¡Increíble!", "🔥 ¡Vamos! **1,000 activity** from {who}. All of Miami is talking."],
+      level: ["🌴 ¡Felicidades, {who}! **Level {lv}**. ¡Vamos!", "😌 {who} is **level {lv}** now. Step by step, amigo."],
+      rush: ["🌴 ¡Ay! **+{n} levels** today, {who}. Not so tranquilo today, eh? 😄"],
+      streak: ["🌴 **{k} days in a row** at 100+, {who}. ¡Eso es! That's how it's done."],
+      record: ["🌴 ¡Récord nuevo! **{ap} AP** from {who}. ¡Increíble, amigo!"],
+      eve: ["😌 Amigos, no stress, but **{time}** until the reset ({reset}). Still missing their 100:"],
+      eveAll: ["🌴 ¡Todos! Everyone made 100 today. ¡Qué familia! 🎉"]
+    },
+    "Isabel": {
+      sign: ["Don't let it go to your head. 🚬", "Hm. Not bad. 🚬", "I've seen worse. 🚬", "Back to work. 🚬"],
+      ap500: ["🚬 **500 activity**, {who}. Not bad. Don't get comfortable.", "🚬 {who} is at **500 activity**. Fine. I'm mildly impressed."],
+      ap1000: ["🚬 **1,000 activity**. {who}. ...Okay. That one's actually impressive.", "🚬 {who} did **1,000 activity** today. I'm not saying I'm proud. I'm not *not* saying it."],
+      level: ["🚬 **Level {lv}**, {who}. Took you long enough. Congrats, I guess.", "🚬 {who} is **level {lv}**. Good. Now do {next}."],
+      rush: ["🚬 **+{n} levels** today, {who}. Show-off. I respect it."],
+      streak: ["🚬 **{k} days in a row** at 100+. {who} is more reliable than most people I've dated."],
+      record: ["🚬 New record. **{ap} AP**, {who}. Fine. That's actually good."],
+      eve: ["🚬 **{time}** left (reset {reset}). You know who you are. So do I:"],
+      overtake: ["🚬 {who} passed {them}. Honor rank **#{rank}**. Keep up, {them}."]
+    },
+    "Mihn": {
+      sign: ["The patient tiger eats well. 🍵", "Slow water carves the stone. 🍵", "The tea is ready. Rest, then continue. 🍵", "A family is a tree. Water it daily. 🌳"],
+      ap500: ["🍵 **500 activity**, {who}. A mountain is climbed one step at a time. You took many steps.", "🍵 {who} reached **500 activity** today. The ancestors nod quietly."],
+      ap1000: ["🍵 **1,000 activity**. {who}, even the dragon must sleep. But not today, it seems.", "🐉 **1,000 activity** from {who}. I have lived long and seen this rarely."],
+      level: ["🍵 **Level {lv}**, {who}. The bamboo grows slowly, then all at once.", "🌳 {who} has reached **level {lv}**. A strong branch on the family tree."],
+      rush: ["🍵 **+{n} levels** in one day, {who}. The river runs fast today."],
+      streak: ["🍵 **{k} days in a row** at 100+. {who} understands: discipline is the root of strength."],
+      record: ["🐉 A new record: **{ap} AP**, by {who}. Write it on the wall. Then forget it, and beat it again."],
+      eve: ["🍵 **{time}** remain before the reset ({reset}). Those who still owe the family their 100:"],
+      famLevel: ["🌳 **{fam}** has grown to **family level {lv}**. A tree is strong because of every leaf. 🍵"]
+    },
+    "Amaya": {
+      sign: ["brb, telling everyone 📱", "ok byeee 📱💕", "screenshotting this 📸", "omg ok back to my call 📱"],
+      ap500: ["📱 omg {who} is at **500 activity** already?? texting everyone rn", "📱 wait wait wait. {who}. **500 activity**. today?? iconic"],
+      ap1000: ["📱 OMG. **1,000 ACTIVITY**. {who}??? i literally dropped my phone", "📱 ok so {who} just did **1,000 activity** and the group chat is LOSING it 😭"],
+      level: ["📱 {who} hit **level {lv}**!! posting this everywhere brb 💕", "📱 omg congrats {who}, **level {lv}**!! level {next} next, no pressure lol"],
+      rush: ["📱 {who} did **+{n} levels** today?? who's the plug, i need the plug"],
+      streak: ["📱 {who} is on a **{k}-day streak** at 100+?? the dedication 😭💕"],
+      record: ["📱 NEW RECORD ALERT 🚨 {who} did **{ap} AP** today. screenshotting for the archives 📸"],
+      eve: ["📱 hiii just a reminder, **{time}** till reset ({reset}) and these ppl are still under 100 👀:"],
+      eveAll: ["📱 EVERYONE hit 100 today?? best family ever, i'm crying 😭💕"],
+      overtake: ["📱 the drama!! {who} just passed {them}, honor rank **#{rank}** 👀🍿"]
+    },
+    "Akuma": {
+      sign: ["Calculated. 🤓", "Data doesn't lie. 📊", "Efficiency confirmed. 💻", "Logged and archived. 💾"],
+      ap500: ["💻 Data update: {who} has reached **500 activity**. Output: above family average. 📊", "🤓 {who}: **500 activity**. Projected end of day: impressive."],
+      ap1000: ["💻 **1,000 activity** recorded for {who}. I ran the numbers twice. It's real. 📊", "🤓 Anomaly detected: {who} at **1,000 activity**. Not a bug. A feature."],
+      level: ["💻 {who} → **level {lv}**. Progress to {next}: 0%. Starting now. 🤓", "📊 Level-up logged: {who}, **level {lv}**. Trend: upward."],
+      rush: ["💻 {who}: **+{n} levels** in one day. Statistically unusual. Personally: respect. 🤓"],
+      streak: ["📊 {who}: **{k} days in a row** at 100+. Variance: zero. Beautiful. 🤓"],
+      record: ["💻 Family record overwritten: **{ap} AP** by {who}. Previous value archived. 💾"],
+      eve: ["💻 Reset in **{time}** ({reset}). Members below the 100 threshold:"],
+      overtake: ["📊 Ranking update: {who} > {them}. Honor rank **#{rank}**. 🤓"],
+      boost: ["💻 Buff active: **+{pct}% {name}** until {until}. Expected gains: significant. 📊"]
+    },
+    "Cookie": {
+      sign: ["This one's on the house. 🍸", "The bar's open, as always. 🥃", "I'll keep your glass cold. 🍸", "Last call's a long way off. 🥃"],
+      ap500: ["🍸 {who} hit **500 activity**. Pour that one a drink, it's on me.", "🥃 **500 activity**, {who}. You're working harder than my ice machine."],
+      ap1000: ["🍸 **1,000 activity**, {who}?! That's a top-shelf day. The bottle's on the house.", "🥃 {who} did **1,000 activity**. Thirty years behind this bar, never seen that."],
+      level: ["🍸 **Level {lv}** for {who}! Grab a stool, the usual's coming.", "🥃 Cheers to {who}, **level {lv}**! I'll put it on the family tab."],
+      rush: ["🍸 **+{n} levels** today, {who}. Slow down, you'll spill your drink."],
+      streak: ["🥃 **{k} days in a row** at 100+, {who}. My most regular regular."],
+      record: ["🍸 New record at the bar: **{ap} AP** by {who}. Ring the bell! 🔔"],
+      don: ["🍸 {who} dropped **{gold} gold** in the family tip jar. Much obliged.", "🥃 **{gold} gold** from {who}. That's a lot of rounds. Thank you!"],
+      eve: ["🍸 Last call in **{time}** (reset {reset}). Still haven't ordered their 100:"],
+      eveAll: ["🍸 Everyone's had their 100 today. Drinks on the house! 🥃"]
+    },
+    "Carlos": {
+      sign: ["I made some calls. 📞", "I got a guy for everything. 📞", "Don't call me, I'll call you. 📞", "Business is good. 💼"],
+      ap500: ["📞 Just got off the phone. Word is {who} has **500 activity** already. Good.", "💼 **500 activity** from {who}. That's the kind of work I like to hear about."],
+      ap1000: ["📞 My phone hasn't stopped ringing. Everyone's asking about {who} and that **1,000 activity**.", "💼 {who}: **1,000 activity**. I got a guy who'd pay to know how."],
+      level: ["📞 Yeah, yeah, hold on. {who} just hit **level {lv}**. I'll call you back.", "💼 {who} is **level {lv}**. I'll let the right people know."],
+      rush: ["📞 **+{n} levels** today for {who}. I made a few calls. Nobody believes me."],
+      streak: ["💼 **{k} days in a row** at 100+, {who}. Reliable. In my business that's worth gold."],
+      record: ["📞 Stop the presses. **{ap} AP** from {who}. New family record. Already made some calls."],
+      don: ["📞 {who} sent **{gold} gold** for the family. I'll make sure it gets where it needs to go.", "💼 **{gold} gold** from {who}. Clean, quick, no questions. Grazie."]
+    },
+    "Katara": {
+      sign: ["...I was watching. 🥷", "Nobody saw me. 🥷", "Stay sharp. 🗡️", "... 🥷"],
+      ap500: ["🥷 ... **500 activity**. {who}. Noted.", "🗡️ {who}. **500 activity**. Quietly impressive."],
+      ap1000: ["🥷 ... {who}. **1,000 activity**. I don't say this often. Well done.", "🗡️ **1,000**. {who}. I was in the shadows the whole time. I saw everything."],
+      level: ["🥷 {who}. **Level {lv}**. Good.", "🗡️ ... **level {lv}**, {who}. Stronger now. Keep going."],
+      rush: ["🥷 **+{n} levels**. {who} moved fast today. Faster than me. Almost."],
+      streak: ["🥷 **{k} days**. No misses. {who} has discipline."],
+      record: ["🗡️ ... **{ap} AP**. {who}. New record. I'll be watching the next one too."],
+      eve: ["🥷 ... **{time}** until the reset ({reset}). I know who's still under 100:"],
+      overtake: ["🥷 {who} passed {them} in silence. Honor rank **#{rank}**."]
+    },
+    "Mr. Woo": {
+      sign: ["Very good business. 💰", "Mr. Woo is pleased. 🍵", "The books are balanced. 🧮"],
+      don: ["🧮 Mr. Woo counted it twice: **{gold} gold** from {who}. Very good business.", "💰 {who}, **{gold} gold**. Very generous. Mr. Woo bows deeply. 🙇", "🍵 **{gold} gold** received from {who}. The family's ledger smiles today."]
+    },
+    "Agatha": { sign: ["Nobody touches the family. 🛡️", "Gear up. No excuses. 🛡️", "I don't lose. Neither do you. 🗡️", "Be ready, or be useless. 🛡️"] },
+    "Little Joe": { sign: ["Heh. 💪", "Little Joe is ready. 💪", "They're gonna regret this. 👊", "Somebody hold my coat. 👊"] },
+    "Old Man": { sign: ["The family comes first. Always.", "Remember who you are.", "Keep your friends close.", "Handle it quietly."] }
+  };
+  // The character the next post of a kind ("Family" or "Money") comes from, picked when its first line is written and
+  // handed to dress() with the text. own: one of their own lines was used, so the sign-off is less needed.
+  var speakers = {};
+  function speaker(kind) { return speakers[kind] || (speakers[kind] = { name: say("as" + kind), own: false }); }
+  // A line from LINES[key], or from the coming post's character's own lines for it (see PERSONA).
   function say(key, vars) {
-    var pool = LINES[key], seen = {}, text;
+    var pk = PERSONA_KEY[key];
+    if (pk) {
+      var sp = speaker(/^don/.test(key) ? "Money" : "Family"), own = PERSONA[sp.name] && PERSONA[sp.name][pk];
+      if (own && Math.random() < OWN_CHANCE) { sp.own = true; return pickLine("p:" + sp.name + ":" + pk, own, vars); }
+    }
+    return pickLine(key, LINES[key], vars);
+  }
+  // A line from a pool, with no recent repeats: about two thirds of the pool has to go by before a line can come back.
+  function pickLine(key, pool, vars) {
+    var seen = {}, text;
     try { seen = JSON.parse(localStorage.getItem("syn-lines")) || {}; } catch (e) {}
     var recent = (seen[key] || []).filter(function (i) { return i < pool.length; }), open = pool.map(function (x, i) { return i; }).filter(function (i) { return recent.indexOf(i) < 0; });
     if (!open.length) { open = pool.map(function (x, i) { return i; }); }
@@ -999,8 +1173,11 @@ function reporter() {
   // A family chat post with a changing bot name and, some of the time, as a coloured card instead of plain text.
   // Pings don't work inside a card, so the linked people are mentioned above it.
   function dress(who, text, users) {
+    var sp = speaker(who), sign = PERSONA[sp.name] && PERSONA[sp.name].sign;
+    delete speakers[who];
+    if (sign && Math.random() < (sp.own ? 0.25 : 0.65)) { text += "\n-# " + pickLine("sign:" + sp.name, sign); }
     var msg = shout(text, users);
-    msg.as = say("as" + who);
+    msg.as = sp.name;
     if (Math.random() < CARD_CHANCE) {
       msg.content = (users || []).map(function (u) { return "<@" + u + ">"; }).join(" ");
       msg.embeds = [{ description: text.slice(0, 4000), color: CARD_COLORS[Math.floor(Math.random() * CARD_COLORS.length)] }];
@@ -1040,6 +1217,11 @@ function reporter() {
         out.push(cur);
       }
       cur.posts++;
+      // A post from another character than the message's own says who's talking.
+      if (p.as && p.as !== cur.as) {
+        if (e.length) { e = e.map(function (x) { return Object.assign({ author: { name: p.as, icon_url: FACES[p.as] ? FACE_URL + FACES[p.as] + ".png" : undefined } }, x); }); }
+        else if (c) { c = "**" + p.as + ":** " + c; }
+      }
       if (p.pingsOnly) { c = c.split(" ").filter(function (x) { return cur.content.indexOf(x) < 0; }).join(" "); } // already mentioned in this message
       if (c) { cur.content += (cur.content ? "\n\n" : "") + c; }
       cur.embeds = cur.embeds.concat(e); cur.size += size;
@@ -1049,7 +1231,7 @@ function reporter() {
       });
     });
     return out.map(function (m) {
-      var msg = { username: m.posts === 1 && m.as || m.username, allowed_mentions: { parse: m.parse, roles: m.roles, users: m.users.slice(0, 100) } };
+      var msg = { username: m.as || m.username, allowed_mentions: { parse: m.parse, roles: m.roles, users: m.users.slice(0, 100) } };
       if (m.content) { msg.content = m.content.slice(0, 2000); }
       if (m.embeds.length) { msg.embeds = m.embeds; }
       return msg;
@@ -1063,8 +1245,15 @@ function reporter() {
   var FACE_URL = "https://albidzn.github.io/syndicate-tools/avatars/";
   function face(payload, url) {
     var name = payload.username, s = load();
-    if (!FACES[name]) { var pool = name === "Syndicate Wars" ? "asWar" : url === s.lvHook ? "asFamily" : name === "Syndicate Activity" ? "asLead" : ""; if (pool) { name = say(pool); } }
-    return FACES[name] ? Object.assign({}, payload, { username: name, avatar_url: FACE_URL + FACES[name] + ".png" }) : payload;
+    var pool = FACES[name] ? "" : name === "Syndicate Wars" ? "asWar" : url === s.lvHook ? "asFamily" : name === "Syndicate Activity" ? "asLead" : "";
+    if (pool) { name = say(pool); }
+    if (!FACES[name]) { return payload; }
+    var out = Object.assign({}, payload, { username: name, avatar_url: FACE_URL + FACES[name] + ".png" }), sign = PERSONA[name] && PERSONA[name].sign;
+    // War room and leadership posts in plain text get their character's sign-off now and then (cards and the daily report don't).
+    if ((pool === "asWar" || pool === "asLead") && sign && typeof out.content === "string" && out.content && !(out.embeds && out.embeds.length) && Math.random() < 0.5) {
+      out.content = (out.content + "\n-# " + pickLine("sign:" + name, sign)).slice(0, 2000);
+    }
+    return out;
   }
   // Sends one message (or, with msgId, edits one this webhook posted earlier) and resolves with Discord's copy of it.
   function sendNow(url, payload, msgId) {
@@ -1450,7 +1639,7 @@ function reporter() {
     if (!hits.length) { return; }
     save(s);
     var users = [];
-    var text = hits.map(function (h) { return say("streak" + h.k, { who: who(s, h.m, users) }); }).join("\n\n");
+    var text = hits.map(function (h) { return say("streak" + h.k, { who: who(s, h.m, users), k: h.k }); }).join("\n\n");
     postFor("streak", s.lvHook, dress("Family", text, users), function () {
       var now = load(); hits.forEach(function (h) { if (before[h.m.id]) { now.streakSaid[h.m.id] = before[h.m.id]; } else { delete now.streakSaid[h.m.id]; } }); save(now);
     });
