@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.47.0
+// @version      2.48.0
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.47.0";
+  var VERSION = "2.48.0";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";

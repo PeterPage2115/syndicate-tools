@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.47.0
+// @version      2.48.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.47.0";
+  var VERSION = "2.48.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.48.0": [
+      "Discord posts now come from the game's own characters, with their picture: family chat shout-outs from Sean, Velvet Kiss, Vincenzo, José and the rest of the bar, donations from Vincenzo, Mr. Woo, Carlos or Cookie, war alerts from Agatha, Little Joe, Katara or Dwayne, and the leadership chat from the Old Man. The leaderboard stays as it is."
+    ],
     "2.47.0": [
       "The family chat has about 90 new lines for level-ups, 500 and 1,000 activity, level rushes, streaks, records, donations, the evening reminder, boosts and war sign-ups, and a few new bot names. A line now waits longer before it can come back, so posts repeat less."
     ],
@@ -569,10 +572,11 @@ function reporter() {
   // Every family chat post picks its wording from here, so no two look alike. {x} is filled in by the caller. A line starting with
   // "# ", "## ", "### ", "> " or "-# " shows big, as a quote or small in Discord. See say() for how they're picked.
   var LINES = {
-    asFamily: ["Syndicate Activity", "The Consigliere", "Nonna's Scoreboard", "Paulie Two-Levels", "Family Gossip", "The Barber Heard", "Sal from the Bakery", "Cannoli Courier", "The Neighborhood Watch", "Uncle Grind",
-      "The Bookkeeper", "Rocco the Messenger", "The Doorman", "Radio Nonna", "The Back Room", "Word on the Street"],
-    asMoney: ["Vinnie the Accountant", "The Cash Counter", "Totally Legal Laundromat", "Syndicate Treasury", "Department of Envelopes", "The Bagman",
-      "Fat Tony's Ledger", "The Vault", "Uncle Coins"],
+    // Who posts: the game's own characters (FACES has their pictures). Family chat, donations, war alerts, leadership chat.
+    asFamily: ["Sean", "Velvet Kiss", "Vincenzo", "Dwayne", "José", "Isabel", "Mihn", "Amaya", "Akuma", "Cookie", "Carlos", "Katara"],
+    asMoney: ["Vincenzo", "Mr. Woo", "Carlos", "Cookie"],
+    asWar: ["Agatha", "Little Joe", "Katara", "Dwayne"],
+    asLead: ["Old Man"],
 
     levelLow: [
       "🎉 {who} just reached **level {lv}**! The rookie has teeth! 🦷",
@@ -984,8 +988,9 @@ function reporter() {
     var pool = LINES[key], seen = {}, text;
     try { seen = JSON.parse(localStorage.getItem("syn-lines")) || {}; } catch (e) {}
     var recent = (seen[key] || []).filter(function (i) { return i < pool.length; }), open = pool.map(function (x, i) { return i; }).filter(function (i) { return recent.indexOf(i) < 0; });
-    var pick = open[Math.floor(Math.random() * open.length)];
-    seen[key] = recent.concat([pick]).slice(-Math.floor(pool.length * 2 / 3));
+    if (!open.length) { open = pool.map(function (x, i) { return i; }); }
+    var pick = open[Math.floor(Math.random() * open.length)], keep = Math.floor(pool.length * 2 / 3);
+    seen[key] = keep ? recent.concat([pick]).slice(-keep) : [];
     try { localStorage.setItem("syn-lines", JSON.stringify(seen)); } catch (e) {}
     text = pool[pick];
     Object.keys(vars || {}).forEach(function (k) { text = text.split("{" + k + "}").join(vars[k]); });
@@ -1050,8 +1055,20 @@ function reporter() {
       return msg;
     });
   }
+  // Posts come from the game's characters, with their picture (avatars/ on the repo's GitHub Pages). A post under one of the
+  // plain bot names gets a character for its channel: family chat, war alerts or leadership chat. The leaderboard keeps its own name.
+  var FACES = { "Old Man": "old_man", "Cookie": "cookie", "Agatha": "agatha", "Sean": "sean", "Vincenzo": "vincenzo", "Velvet Kiss": "velvet_kiss",
+    "Dwayne": "dwayne", "José": "jose", "Isabel": "isabel", "Carlos": "carlos", "Little Joe": "little_joe", "Mihn": "mihn", "Amaya": "amaya",
+    "Akuma": "akuma", "Mr. Woo": "mr_woo", "Katara": "katara" };
+  var FACE_URL = "https://albidzn.github.io/syndicate-tools/avatars/";
+  function face(payload, url) {
+    var name = payload.username, s = load();
+    if (!FACES[name]) { var pool = name === "Syndicate Wars" ? "asWar" : url === s.lvHook ? "asFamily" : name === "Syndicate Activity" ? "asLead" : ""; if (pool) { name = say(pool); } }
+    return FACES[name] ? Object.assign({}, payload, { username: name, avatar_url: FACE_URL + FACES[name] + ".png" }) : payload;
+  }
   // Sends one message (or, with msgId, edits one this webhook posted earlier) and resolves with Discord's copy of it.
   function sendNow(url, payload, msgId) {
+    if (!msgId) { payload = face(payload, url); }
     return fetch(msgId ? url + "/messages/" + msgId : url + "?wait=true", { method: msgId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
       .then(function (r) {
         if (!r.ok) {
@@ -6634,7 +6651,7 @@ function reporter() {
       return new Promise(function (r) { cv.toBlob(r, "image/png"); });
     }).then(function (blob) {
       var fd = new FormData(), users = [];
-      fd.append("payload_json", JSON.stringify({ username: say("asFamily"), allowed_mentions: { parse: [], users: [] }, content: say("posterLine", { who: who(s, d.m, users), ap: fxNum(d.ap) }) }));
+      fd.append("payload_json", JSON.stringify(face({ username: say("asFamily"), allowed_mentions: { parse: [], users: [] }, content: say("posterLine", { who: who(s, d.m, users), ap: fxNum(d.ap) }) }, s.lvHook)));
       fd.append("files[0]", blob, "most-wanted.png");
       busy.poster = true;
       return fetch(s.lvHook + "?wait=true", { method: "POST", body: fd }).then(function (r) {
