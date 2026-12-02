@@ -1029,7 +1029,63 @@ function reporter() {
   // Duel replays leave out the hired gang, which counts: with 3 or more star members it adds 2% damage (and with 5, crit chance,
   // which doesn't change a hit's size). So your own side gets your gang from your player data, and for anyone else whose gang
   // isn't shown, a hit may be up to 2% above the top of the range (GANG_DAMAGE). FIGHT_RULES_V 2 drops the counts from before that.
-  var FIGHT_RULES_V = 2;
+  var FIGHT_RULES_V = 2, FIGHT_CHECK_KEEP = 30, GANG_DAMAGE = 1.02, fightChecked = {}, fightCheckLoading = false;
+  function hitRoll(kit, att, def, crit, high) {
+    var n = 0;
+    return kit.damage({ attacker: att, defender: def, using: att.weapon, rnd: { prob: function () { n++; return n === 1 || n === 3 && crit; }, int: function (a, b) { return high ? b : a; } } }).damage;
+  }
+  function fightCheck(kit, att, def, events, at) {
+    var t = at ? new Date(at).getTime() : 0, when = new Date(t > 0 ? t : Date.now()), side = {}, n = 0, bad = 0, me = client ? duelMe() : null, loose = {};
+    [[att, "syn-a"], [def, "syn-d"]].forEach(function (p) {
+      var x = p[0];
+      if (!Array.isArray(x.gang)) {
+        if (me && Array.isArray(me.gang) && String(me.id) === String(x.id)) { x = Object.assign({}, x, { gang: me.gang }); } else { loose[x.id] = true; }
+      }
+      side[x.id] = kit.fighter(fighterData(x, p[1]), when);
+    });
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      if (!ev) { continue; }
+      if (ev.type === "consumable") {
+        var st = ev.thrown && ev.thrown.item ? kit.itemStats(ev.thrown.item) : null;
+        if (!st || Object.keys(st).some(function (k) { return /(?:Buff|Debuff|Resistance)Perc$/.test(k); })) { break; }
+        continue;
+      }
+      if (ev.type === "round_result" || ev.type === "character_died") { break; }
+      if (ev.type !== "attack" || ev.isMiss || ev.isDodged || typeof ev.damage !== "number") { continue; }
+      var a = side[ev.from], d = side[ev.to];
+      if (!a || !d || a === d) { continue; }
+      n++;
+      var hi = hitRoll(kit, a, d, !!ev.isCrit, true);
+      if (loose[ev.from]) { hi = Math.floor(hi * GANG_DAMAGE); }
+      if (ev.damage < hitRoll(kit, a, d, !!ev.isCrit, false) - 1 || ev.damage > hi + 1) { bad++; }
+    }
+    return { n: n, bad: bad };
+  }
+  function noteFight(key, att, def, events, at) {
+    if (fightChecked[key] || !att || !def || att.id == null || def.id == null || !Array.isArray(events) || !events.length) { return; }
+    if (!duelKit) { if (!fightCheckLoading) { fightCheckLoading = true; duelTools().catch(function () {}); } return; }
+    fightChecked[key] = true;
+    var s = load(), fc = s.fightCheck && s.fightCheck.v === FIGHT_RULES_V ? s.fightCheck : { v: FIGHT_RULES_V, list: [] };
+    if (fc.list.some(function (x) { return x.id === key; })) { return; }
+    var r;
+    try { r = fightCheck(duelKit, att, def, events, at); } catch (e) { r = { n: 1, bad: 1 }; } // real fight data the rules can't take counts against them
+    if (!r.n) { return; }
+    fc.list.push({ id: key, at: Date.now(), n: r.n, bad: r.bad });
+    fc.list = fc.list.slice(-FIGHT_CHECK_KEEP);
+    s.fightCheck = fc;
+    save(s);
+  }
+  function checkSeenFights() {
+    if (!client) { return; }
+    var cache = client.getQueryCache();
+    cache.findAll({ queryKey: ["getDuelFn"] }).forEach(function (q) {
+      var d = q.state && q.state.data, c = d && d.characters;
+      if (d && c && d.id != null) { noteFight("duel-" + d.id, c.attacker, c.defender, c.events, d.createdAt); }
+    });
+    var g = cache.find({ queryKey: ["city", "gangwar"] }), lf = g && g.state.data && g.state.data.lastFight;
+    if (lf && (lf.requestId || lf.foughtAt)) { noteFight("gang-" + (lf.requestId || lf.foughtAt), lf.attacker, lf.defender, lf.events, lf.foughtAt); }
+  }
   function fightCheckSum(s) {
     var fc = s.fightCheck && s.fightCheck.v === FIGHT_RULES_V ? s.fightCheck : { list: [] }, n = 0, bad = 0;
     fc.list.forEach(function (x) { n += x.n; bad += x.bad; });
@@ -1825,6 +1881,7 @@ function reporter() {
     rememberTimers();
     hookToday();
     
+    checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
