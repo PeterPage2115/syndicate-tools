@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.54.0
+// @version      2.55.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.54.0";
+  var VERSION = "2.55.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.55.0": [
+      "Police odds is simpler: one row each for gang war, duels and missions. Gang war now counts only fights you won (it starts again from zero), the same police waiting for you is no longer counted twice, and the missions-ending-in-a-fight line is gone."
+    ],
     "2.54.0": [
       "New on the Missions tab: Police odds. It counts how often the police and SWAT show up after your fights (per mission giver, duels and gang war), which missions end in a fight, and what the police fights gave you, including how often you get the mission XP boost. Only your own fights, from now on."
     ],
@@ -4417,8 +4420,16 @@ function reporter() {
     if (manual && !/^\/game\/police\b/.test(location.pathname)) {
       var k = policeKind(location.pathname || lastPath), g = "";
       if (k === "mission" || k === "other") { var l = pd.last; if (l && now - l.at < 15 * 60000) { g = l.giver; k = "mission"; } }
-      pd.checks.push({ at: now, k: k, g: g, e: enc ? (enc.type === "swat" ? "swat" : "police") : 0 });
-      pd.checks = pd.checks.slice(-POLICE_KEEP); changed = true;
+      var ck = { at: now, k: k, g: g, e: enc ? (enc.type === "swat" ? "swat" : "police") : 0 };
+      if (enc && enc.id != null) { ck.id = String(enc.id); }
+      // Gang war: only wins count, so note whether the fight just claimed was won (the game's saved last gang war fight).
+      if (k === "gangwar") {
+        var gw = client.getQueryCache().find({ queryKey: ["city", "gangwar"] }), lf = gw && gw.state.data && gw.state.data.lastFight;
+        if (lf && typeof lf.won === "boolean" && (!lf.foughtAt || now - new Date(lf.foughtAt).getTime() < 30 * 60000)) { ck.w = lf.won; }
+      }
+      // The same police still waiting (not fought or escaped yet) is not a new one.
+      var prev = pd.checks[pd.checks.length - 1];
+      if (!(ck.id && prev && prev.id === ck.id)) { pd.checks.push(ck); pd.checks = pd.checks.slice(-POLICE_KEEP); changed = true; }
     }
     if (rp && rp.id != null && rp.foughtAt && !pd.fights.some(function (f) { return f.id === String(rp.id); })) {
       var fx = rp.effect && rp.effect.kind ? rp.effect : null;
@@ -4441,24 +4452,23 @@ function reporter() {
     if (!pd || !pd.checks.length) {
       return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights, and what they give. It starts counting with your next fight; nothing to show yet.</div>";
     }
-    var c = pd.checks, n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
+    // Gang war counts only won fights (older gang war fights, from before wins were noted, are left out).
+    var c = pd.checks.filter(function (x) { return x.k !== "gangwar" || x.w === true; });
+    var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
+    if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights (gang war: wins only). Nothing to show yet.</div>"; }
     h += "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>";
-    var rows = {};
-    c.forEach(function (x) { var key = x.k === "mission" && x.g ? "m:" + x.g : x.k; var r = rows[key] = rows[key] || { n: 0, p: 0, w: 0, label: x.k === "mission" && x.g ? mqNice(x.g) + " missions" : POLICE_KINDS[x.k] || x.k }; r.n++; if (x.e === "police") { r.p++; } if (x.e === "swat") { r.w++; } });
-    rows.all = { n: n, p: pol, w: swat, label: "<b>All fights</b>" };
-    Object.keys(rows).sort(function (a, b) { return a === "all" ? 1 : b === "all" ? -1 : rows[b].n - rows[a].n; }).forEach(function (k) {
-      var r = rows[k];
-      h += "<tr" + (k === "all" ? " style='font-weight:700'" : "") + "><td>" + (k === "all" ? r.label : esc(r.label)) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
+    var rows = {}, order = ["gangwar", "duel", "mission", "survival", "wanted"];
+    c.forEach(function (x) {
+      var key = x.k === "other" ? "mission" : x.k;
+      var r = rows[key] = rows[key] || { n: 0, p: 0, w: 0, label: key === "gangwar" ? "Gang war (wins)" : POLICE_KINDS[key] || key };
+      r.n++; if (x.e === "police") { r.p++; } if (x.e === "swat") { r.w++; }
     });
+    order.concat(Object.keys(rows).filter(function (k) { return order.indexOf(k) < 0; })).forEach(function (k) {
+      var r = rows[k]; if (!r) { return; }
+      h += "<tr><td>" + esc(r.label) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
+    });
+    h += "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + n + "</td><td>" + oddsText(pol, n) + "</td><td>" + oddsText(swat, n) + "</td></tr>";
     h += "</tbody></table>";
-    // Missions that end in a fight, per mission giver.
-    var gv = Object.keys(pd.runs || {}).filter(function (g) { return pd.runs[g] >= 3; });
-    if (gv.length) {
-      h += "<div class='mqnote'>Missions ending in a fight: " + gv.map(function (g) {
-        var f = c.filter(function (x) { return x.k === "mission" && x.g === g; }).length;
-        return esc(mqNice(g)) + " " + Math.min(f, pd.runs[g]) + "/" + pd.runs[g];
-      }).join(" · ") + "</div>";
-    }
     // What the police fights gave.
     var fights = pd.fights || [];
     if (fights.length) {
