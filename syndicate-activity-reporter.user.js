@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.52.0
+// @version      2.53.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.52.0";
+  var VERSION = "2.53.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.53.0": [
+      "The fight rules follow the class balance patch of Dec 2: Bully dodge is 7% instead of 9.1%, and a bulletproof vest now multiplies with the class's own damage reduction (with a 10% vest: Bully 55%, Rogue 32.5%, Tactician 19%). Duel win chances, damage numbers and the gang war use the new rules. The check against real fights starts fresh and only counts fights from after the patch."
+    ],
     "2.52.0": [
       "Fixes and additions from PeterPage: names with an apostrophe no longer break tooltips, the war tooltip shows clean family names, the Cash boost chip checks the right boost, and repeated pop-ups show again. The family panel now also checks real fights against the fight rules and shows the time to the next family level on the Today tab."
     ],
@@ -4372,7 +4375,8 @@ function reporter() {
   // The real fight's dice are the server's, so this is a chance, not a prediction. Last scan: s.duelScan = {at, myRank, rows}.
   var DUEL_SIMS = 200, DUEL_RANGES = [25, 50, 100], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
   // The game's fight rules. Since the game update of Nov 2026 the game works fights out on its server, so these are a copy of its own
-  // fight code (as it was on Nov 6) and its dice. Your stats, items and weapon still come from the game's current files (dep), and
+  // fight code (as it was on Nov 6, with the class balance patch of Dec 2: Bully dodge 9.1% → 7%, and a vest's damage reduction now
+  // multiplies with the class's own instead of adding to it) and its dice. Your stats, items and weapon still come from the game's current files (dep), and
   // every real fight the game shows is checked against these rules (fightCheck), so a change on the game's side gets noticed.
   function FightDice(seed) { this.seed = seed; this.state = 0; this.reset(); }
   FightDice.prototype.reset = function () { this.state = typeof this.seed === "string" ? this.hashString(this.seed) : this.seed; return this.state; };
@@ -4387,7 +4391,7 @@ function reporter() {
   // dep: charStats(character, at) and weapon(character) from the game's getCharacterStats / getCharacterWeapon files, and from its ItemImg
   // file the item table, itemStats(item) and inactive(entry, combat) (an item in the grid the game doesn't count).
   function fightEngine(dep) {
-    var DODGE = { bully: 0.091, rogue: 0.101, tactician: 0.071 }, LEVEL_GAP = 50, LIFE = { tactician: 2, rogue: 3.85, bully: 4.4 };
+    var DODGE = { bully: 0.07, rogue: 0.101, tactician: 0.071 }, LEVEL_GAP = 50, LIFE = { tactician: 2, rogue: 3.85, bully: 4.4 };
     var THROW = { beforeFight: "fightThrowChance", beforeRound: "roundThrowChance", afterHit: "afterHitThrowChance", afterCrit: "afterCritThrowChance", lowHp: "throwOnLifeBelowPerc" };
     var n0 = function (v) { return v == null ? 0 : v; }, clamp01 = function (v) { return Math.max(0, Math.min(1, v)); };
     var raise = function (v, add, max) { return Math.max(v, Math.min(v + add, max)); };
@@ -4418,7 +4422,7 @@ function reporter() {
       if (!sd || sd.type !== "weapon") { throw new Error("Cannot compute damage with non-weapon item " + s.id); }
       var crit = rnd.prob(critChance(d) * (1 - resist(f))), mult = crit ? 2 + n0(d.critDamageBuffPerc) : 1, roll = rnd.int(s.minDamage, s.maxDamage);
       var vs = { bully: n0(d.damageVsBullyPerc), tactician: n0(d.damageVsTacticianPerc), rogue: n0(d.damageVsRoguePerc) }[f.spec];
-      var raw = Math.round(power(d) * roll * mult * (1 + vs)) * (1 - n0(f.damageResistancePerc) - n0(f.defenseBuffPerc) - classCut(f.spec));
+      var raw = Math.round(power(d) * roll * mult * (1 + vs)) * ((1 - classCut(f.spec)) * (1 - n0(f.damageResistancePerc)) - n0(f.defenseBuffPerc));
       var gap = Math.max(0, f.level - d.level);
       return { damage: Math.round(Math.max(2, raw * (1 - gap / (gap + LEVEL_GAP)))), isCrit: crit, isDodged: false, isMiss: false };
     }
@@ -4575,8 +4579,8 @@ function reporter() {
   // that changes stats count. s.fightCheck = {v, list: [{id, at, n hits checked, bad}]} for the last FIGHT_CHECK_KEEP fights.
   // Duel replays leave out the hired gang, which counts: with 3 or more star members it adds 2% damage (and with 5, crit chance,
   // which doesn't change a hit's size). So your own side gets your gang from your player data, and for anyone else whose gang
-  // isn't shown, a hit may be up to 2% above the top of the range (GANG_DAMAGE). FIGHT_RULES_V 2 drops the counts from before that.
-  var FIGHT_RULES_V = 2, FIGHT_CHECK_KEEP = 30, GANG_DAMAGE = 1.02, fightChecked = {}, fightCheckLoading = false;
+  // isn't shown, a hit may be up to 2% above the top of the range (GANG_DAMAGE). FIGHT_RULES_V 2 drops the counts from before that, 3 the ones from before the Dec 2 balance patch (and fights older than RULES_FROM are skipped).
+  var FIGHT_RULES_V = 3, RULES_FROM = Date.UTC(2026, 11, 2, 12), FIGHT_CHECK_KEEP = 30, GANG_DAMAGE = 1.02, fightChecked = {}, fightCheckLoading = false;
   function hitRoll(kit, att, def, crit, high) {
     var n = 0;
     return kit.damage({ attacker: att, defender: def, using: att.weapon, rnd: { prob: function () { n++; return n === 1 || n === 3 && crit; }, int: function (a, b) { return high ? b : a; } } }).damage;
@@ -4610,6 +4614,7 @@ function reporter() {
     return { n: n, bad: bad };
   }
   function noteFight(key, att, def, events, at) {
+    if (at && new Date(at).getTime() < RULES_FROM) { return; } // fought under the old rules
     if (fightChecked[key] || !att || !def || att.id == null || def.id == null || !Array.isArray(events) || !events.length) { return; }
     if (!duelKit) { if (!fightCheckLoading) { fightCheckLoading = true; duelTools().catch(function () {}); } return; }
     fightChecked[key] = true;
