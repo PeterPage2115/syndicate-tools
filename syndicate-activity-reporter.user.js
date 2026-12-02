@@ -7402,7 +7402,8 @@ function reporter() {
     trackFamXp();
     rememberTimers();
     hookToday();
-    if (!MEMBER) { learnDuels(); checkSeenFights(); fxTick(); }
+    if (!MEMBER) { learnDuels(); fxTick(); }
+    checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
