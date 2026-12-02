@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.50.0
+// @version      2.51.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.50.0";
+  var VERSION = "2.51.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.51.0": [
+      "New members get a short welcome in the family chat from one of the characters, each in their own style. Members who come back get a welcome back."
+    ],
     "2.50.0": [
       "New in the family chat: a new day post from the bar (Cookie or Carlos) right after the daily reset (1 AM German winter time, 2 AM in summer) saying fresh drinks are ready, with how many hit 100 yesterday; family anniversaries at 1, 3, 6 and 12 months; and a last push when the family is 95% of the way to its next level."
     ],
@@ -601,6 +604,19 @@ function reporter() {
       "### 🎂 {time} with the family\n{who}, you're part of the furniture now. The good furniture. 🛋️",
       "🤝 **{time}** together, {who}. The family remembers who stays. 🫡"
     ],
+    welcome: [
+      "👋 Welcome to the family, {who}! Glad to have you. Make yourself at home. 🎩",
+      "🎉 Everybody say hi to {who}, our newest member! Welcome aboard. 🥂",
+      "🚪 The door just opened and in walked {who}. Welcome to The Syndicate! 🎩",
+      "🤝 {who}, welcome to the family. Play hard, have fun, and enjoy the ride. 🔥",
+      "### 👋 New face in the family\nWelcome, {who}! Pull up a chair. We're happy you're here.",
+      "🍝 There's always room at the table. Welcome to the family, {who}! 🥂"
+    ],
+    welcomeBack: [
+      "↩️ Look who's back! Welcome home, {who}. 🎩",
+      "🏠 {who} is back in the family. Missed you! 🥂",
+      "↩️ Welcome back, {who}. Your seat was still warm. 😉"
+    ],
     anniv12: [
       "# 🎂 ONE YEAR\n{who} has been in the family for **a whole year** today. That's loyalty. 👑",
       "## 🏛️ 1 year in the family\n{who} has been with us for **12 months**. Everyone, raise a glass! 🥂🥂",
@@ -1030,11 +1046,12 @@ function reporter() {
   var PERSONA_KEY = { levelLow: "level", levelMid: "level", levelHigh: "level", ap500: "ap500", ap1000: "ap1000", rush3: "rush", rush5: "rush",
     streak7: "streak", streak14: "streak", streak30: "streak", streak60: "streak", streak100: "streak", record: "record", famLevel: "famLevel",
     don1: "don", don2: "don", don3: "don", eveHead: "eve", eveFew: "eve", eveAll: "eveAll", boostOn: "boost", overtake: "overtake",
-    resetDay: "reset", anniv: "anniv", anniv12: "anniv", famAlmost: "almost" };
+    resetDay: "reset", anniv: "anniv", anniv12: "anniv", famAlmost: "almost", welcome: "welcome" };
   var PERSONA_KIND = { don1: "Money", don2: "Money", don3: "Money", resetDay: "Bar" }; // which kind of post a line is for (else "Family")
   var PERSONA = {
     "Sean": {
       sign: ["Fair play. Now back to work. 🍀", "Go on, so! 🍀", "Sláinte! 🍺", "Deadly stuff, that. 🍀", "That's grand, that is. 🍀"],
+      welcome: ["🍀 Ah, {who}, welcome to the family! Grand to have ya. Now get stuck in! 🍺"],
       anniv: ["🍀 **{time}** in the family, {who}! Fair play. Pints are on me. Well, on the family. 🍺"],
       ap500: ["🍀 Fair play to {who}, **500 activity** already! Grand stuff, so it is.", "🍺 {who} is at **500 activity**. I'd buy you a pint, but I'm busy grinding meself."],
       ap1000: ["🍀 **1,000 activity**?! {who}, you're an absolute weapon. Deadly. DEADLY.", "🍺 Sláinte to {who}! **1,000 activity** today. Somebody pour this legend a pint."],
@@ -1048,6 +1065,7 @@ function reporter() {
     },
     "Velvet Kiss": {
       sign: ["Kisses, darlings. 💋", "Don't keep me waiting. 💋", "Mmm. I do love a hard worker. 💋", "Stay gorgeous. 💋"],
+      welcome: ["💋 Well, hello there, {who}. Welcome to the family, darling. Don't be a stranger."],
       anniv: ["💋 **{time}** together, {who}. I don't usually stay this long with anyone, darling."],
       ap500: ["💋 **500 activity**, {who}? Darling, you're spoiling us.", "🌹 {who} is at **500 activity** already. I do love someone who doesn't stop."],
       ap1000: ["💋 Oh my. **1,000 activity**, {who}. I need to sit down. Someone fan me.", "🌹 **1,000 activity**. {who}, darling, you've made my whole night."],
@@ -1062,6 +1080,7 @@ function reporter() {
     },
     "Vincenzo": {
       sign: ["Capisce? 🤌", "Mangia, mangia! 🍝", "Ahh, bellissimo. 🤌", "Now somebody get me a cannoli. 🍰", "Mamma mia, what a family. 🤌"],
+      welcome: ["🤌 {who}! Welcome, welcome to the family! Come in, sit, eat something! 🍝"],
       anniv: ["🤌 **{time}** with the family, {who}! You're one of us now. Forever, capisce? 🍝"],
       almost: ["🤌 Mamma mia, **family level {lv}** is only **{left} XP** away! Everybody, back to work! Then we eat! 🍝"],
       ap500: ["🤌 Mamma mia! {who} is at **500 activity** already! Somebody make this one a plate of pasta! 🍝", "🍝 **500 activity**, {who}! You work like my nonna makes meatballs. Nonstop!"],
@@ -1076,6 +1095,7 @@ function reporter() {
     },
     "Dwayne": {
       sign: ["BIG MOVES ONLY. 😎", "LET'S GOOOO! 🔥", "STAY HUNGRY. 😎", "MIAMI APPROVED. 🌴😎"],
+      welcome: ["😎 YO, WELCOME TO THE FAMILY, {who}!! BIG MOVES START TODAY!! 🔥"],
       almost: ["😎 YO FAMILY!! **LEVEL {lv}** IS **{left} XP** AWAY!! FINISH IT!! LET'S GOOOO!! 🔥"],
       ap500: ["😎 YO, {who} JUST HIT **500 ACTIVITY**!! BIG MOVES!!", "🌴 **500 ACTIVITY** FOR {who}!! I SEE YOU!! 😎🔥"],
       ap1000: ["😎🔥 ONE. THOUSAND. **1,000 ACTIVITY**. {who} IS DIFFERENT. LET'S GOOOOO!!", "🌴 {who} JUST DID **1,000 ACTIVITY** AND I'M SCREAMING!! 🔥🔥🔥"],
@@ -1088,6 +1108,7 @@ function reporter() {
     },
     "José": {
       sign: ["¡Vamos, familia! 🌴", "Tranquilo, amigos. 🌴", "Qué bueno, qué bueno. 😌", "Con calma, but every day. 🌴"],
+      welcome: ["🌴 ¡Bienvenido, {who}! Welcome to the family, amigo. Here we grind, but tranquilo. 😌"],
       ap500: ["🌴 ¡Qué bueno! {who} has **500 activity** already today, amigo.", "😌 **500 activity**, {who}. Tranquilo, but working. I like it."],
       ap1000: ["🌴 ¡¿**1,000 activity**?! {who}, amigo, take a break, drink something! ¡Increíble!", "🔥 ¡Vamos! **1,000 activity** from {who}. All of Miami is talking."],
       level: ["🌴 ¡Felicidades, {who}! **Level {lv}**. ¡Vamos!", "😌 {who} is **level {lv}** now. Step by step, amigo."],
@@ -1099,6 +1120,7 @@ function reporter() {
     },
     "Isabel": {
       sign: ["Don't let it go to your head. 🚬", "Hm. Not bad. 🚬", "I've seen worse. 🚬", "Back to work. 🚬"],
+      welcome: ["🚬 New one, huh? Welcome, {who}. Show us what you've got."],
       ap500: ["🚬 **500 activity**, {who}. Not bad. Don't get comfortable.", "🚬 {who} is at **500 activity**. Fine. I'm mildly impressed."],
       ap1000: ["🚬 **1,000 activity**. {who}. ...Okay. That one's actually impressive.", "🚬 {who} did **1,000 activity** today. I'm not saying I'm proud. I'm not *not* saying it."],
       level: ["🚬 **Level {lv}**, {who}. Took you long enough. Congrats, I guess.", "🚬 {who} is **level {lv}**. Good. Now do {next}."],
@@ -1110,6 +1132,7 @@ function reporter() {
     },
     "Mihn": {
       sign: ["The patient tiger eats well. 🍵", "Slow water carves the stone. 🍵", "The tea is ready. Rest, then continue. 🍵", "A family is a tree. Water it daily. 🌳"],
+      welcome: ["🍵 Welcome, {who}. A new leaf on the family tree. Grow strong with us."],
       anniv: ["🍵 **{time}** ago, {who} planted a seed in this family. Look how the tree has grown."],
       almost: ["🍵 The summit of **family level {lv}** is near: **{left} XP**. The last steps are the hardest. Take them."],
       ap500: ["🍵 **500 activity**, {who}. A mountain is climbed one step at a time. You took many steps.", "🍵 {who} reached **500 activity** today. The ancestors nod quietly."],
@@ -1123,6 +1146,7 @@ function reporter() {
     },
     "Amaya": {
       sign: ["brb, telling everyone 📱", "ok byeee 📱💕", "screenshotting this 📸", "omg ok back to my call 📱"],
+      welcome: ["📱 omg new member!! hiii {who} welcome to the fam 💕 telling everyone rn"],
       anniv: ["📱 omg it's {who}'s **{time}** family anniversary today!! 🎂 posting this everywhere"],
       almost: ["📱 guys guys GUYS. **family level {lv}** is only **{left} XP** away 😭 everyone grind rn pls"],
       ap500: ["📱 omg {who} is at **500 activity** already?? texting everyone rn", "📱 wait wait wait. {who}. **500 activity**. today?? iconic"],
@@ -1137,6 +1161,7 @@ function reporter() {
     },
     "Akuma": {
       sign: ["Calculated. 🤓", "Data doesn't lie. 📊", "Efficiency confirmed. 💻", "Logged and archived. 💾"],
+      welcome: ["💻 New member detected: {who}. Family strength +1. Welcome. 🤓"],
       almost: ["💻 Progress to **family level {lv}**: 95%+. Remaining: **{left} XP**. Estimated: soon, if you play. 📊"],
       ap500: ["💻 Data update: {who} has reached **500 activity**. Output: above family average. 📊", "🤓 {who}: **500 activity**. Projected end of day: impressive."],
       ap1000: ["💻 **1,000 activity** recorded for {who}. I ran the numbers twice. It's real. 📊", "🤓 Anomaly detected: {who} at **1,000 activity**. Not a bug. A feature."],
@@ -1150,6 +1175,7 @@ function reporter() {
     },
     "Cookie": {
       sign: ["This one's on the house. 🍸", "The bar's open, as always. 🥃", "I'll keep your glass cold. 🍸", "Last call's a long way off. 🥃"],
+      welcome: ["🍸 Welcome to the bar, {who}. First drink's on the house. Make yourself comfortable."],
       reset: ["🍸 Bar's open, folks! New day, fresh drinks, ice is cold. First one's waiting for you.", "🥃 Wiped the counter, restocked the shelves. **New day.** Come get your drinks.", "🍸 *polishes a glass* ... New day. Your usual's ready. Don't make me drink it myself."],
       anniv: ["🥃 {who}, **{time}** at this bar. That makes you a regular. Your stool has your name on it now."],
       ap500: ["🍸 {who} hit **500 activity**. Pour that one a drink, it's on me.", "🥃 **500 activity**, {who}. You're working harder than my ice machine."],
@@ -1164,6 +1190,7 @@ function reporter() {
     },
     "Carlos": {
       sign: ["I made some calls. 📞", "I got a guy for everything. 📞", "Don't call me, I'll call you. 📞", "Business is good. 💼"],
+      welcome: ["📞 Yeah, the new one's here. Welcome to the family, {who}. You need anything, I got a guy."],
       reset: ["📞 Just got the call: **new day**. Drinks are fresh, I made sure of it. Go grab them.", "💼 New day, new business. The drinks are restocked, I got a guy. Go.", "📞 Reset's done. Fresh drinks at the bar. Don't ask how I got them."],
       ap500: ["📞 Just got off the phone. Word is {who} has **500 activity** already. Good.", "💼 **500 activity** from {who}. That's the kind of work I like to hear about."],
       ap1000: ["📞 My phone hasn't stopped ringing. Everyone's asking about {who} and that **1,000 activity**.", "💼 {who}: **1,000 activity**. I got a guy who'd pay to know how."],
@@ -1175,6 +1202,7 @@ function reporter() {
     },
     "Katara": {
       sign: ["...I was watching. 🥷", "Nobody saw me. 🥷", "Stay sharp. 🗡️", "... 🥷"],
+      welcome: ["🥷 ... {who}. Welcome. I'll be watching. In a friendly way."],
       ap500: ["🥷 ... **500 activity**. {who}. Noted.", "🗡️ {who}. **500 activity**. Quietly impressive."],
       ap1000: ["🥷 ... {who}. **1,000 activity**. I don't say this often. Well done.", "🗡️ **1,000**. {who}. I was in the shadows the whole time. I saw everything."],
       level: ["🥷 {who}. **Level {lv}**. Good.", "🗡️ ... **level {lv}**, {who}. Stronger now. Keep going."],
@@ -1846,6 +1874,21 @@ function reporter() {
     postFor("alerts", s.webhook, shout("🔔 **Family update**\n" + lines.join("\n")), function () {
       var back = load(); back.roster = oldRoster; back.idleSaid = oldIdle; save(back);
     });
+  }
+
+  // Welcome in the family chat for every new member, from a random character (and a short welcome back for a rejoin).
+  // Keeps its own list of members seen (s.welcomed = {id: 1}), so it works without the leadership chat. The first look stays quiet.
+  function checkWelcome() {
+    var s = load();
+    if (!s.lvHook || !last || !canPost("welcome")) { return; }
+    var list = members(last.fam), seen = s.welcomed, fresh = [];
+    if (!seen) { s.welcomed = {}; list.forEach(function (m) { s.welcomed[m.id] = 1; }); save(s); return; }
+    list.forEach(function (m) { if (!seen[m.id]) { seen[m.id] = 1; fresh.push(m); } });
+    if (!fresh.length) { return; }
+    save(s);
+    var users = [];
+    var text = fresh.map(function (m) { return say(m.backAt ? "welcomeBack" : "welcome", { who: who(s, m, users) }); }).join("\n\n");
+    postFor("welcome", s.lvHook, dress("Family", text, users), function () { var n = load(); fresh.forEach(function (m) { delete n.welcomed[m.id]; }); save(n); });
   }
 
   // Backup: everything this script (and the Mission Reader) keeps in this browser, as one file to download and load back.
@@ -5599,7 +5642,7 @@ function reporter() {
       + (lvError ? "<div class='st bad'>Couldn't post a level milestone: " + esc(lvError) + ". Trying again in a few minutes.</div>" : "")
       + (apError ? "<div class='st bad'>Couldn't post an activity shout-out: " + esc(apError) + ". Trying again in a few minutes.</div>" : "")
       + Object.keys(fails).map(function (k) {
-        return "<div class='st bad'>Couldn't post " + ({ streak: "a streak shout-out", famlv: "the family level-up", month: "the monthly awards", alerts: "a family alert", planner: "the war planner", recruits: "the recruit list", boost: "a boost reminder", boostfam: "the boost news", debrief: "the war debrief", attendance: "the war attendance", evening: "the evening reminder", newday: "the new day post", anniv: "an anniversary shout-out", almost: "the almost-there post", recruitalert: "the new-recruit alert", ranks: "the rank suggestions", record: "the new-record shout-out", version: "the update notes", autoattack: "an auto-attack note", gamecheck: "the game update alarm", poster: "the Most Wanted poster", overtake: "an honor rank post", rush: "the level-rush shout-out", donation: "a donation shout-out", autoboost: "an auto-renew note" }[k] || k)
+        return "<div class='st bad'>Couldn't post " + ({ streak: "a streak shout-out", famlv: "the family level-up", month: "the monthly awards", alerts: "a family alert", planner: "the war planner", recruits: "the recruit list", boost: "a boost reminder", boostfam: "the boost news", debrief: "the war debrief", attendance: "the war attendance", evening: "the evening reminder", newday: "the new day post", welcome: "a welcome", anniv: "an anniversary shout-out", almost: "the almost-there post", recruitalert: "the new-recruit alert", ranks: "the rank suggestions", record: "the new-record shout-out", version: "the update notes", autoattack: "an auto-attack note", gamecheck: "the game update alarm", poster: "the Most Wanted poster", overtake: "an honor rank post", rush: "the level-rush shout-out", donation: "a donation shout-out", autoboost: "an auto-renew note" }[k] || k)
           + ": " + esc(fails[k]) + ". Trying again in a few minutes.</div>";
       }).join("")
       + (s.webhook && s.gameCheck && Object.keys(s.gameCheck.broken || {}).length ? "<div class='st bad'>🚨 Not working since a game update: " + esc(Object.keys(s.gameCheck.broken).join(", ")) + ".</div>" : "")
@@ -7314,6 +7357,7 @@ function reporter() {
     checkDebriefs();
     checkEvening();
     checkNewDay();
+    checkWelcome();
     checkAnniversaries();
     checkFamilyAlmost();
     autoRecruits();
