@@ -4019,7 +4019,7 @@ function reporter() {
     + "#ID input{width:100%;margin:4px 0 8px;padding:7px 8px;border-radius:6px;border:1px solid var(--strong);background:var(--input);color:var(--fg);font:12px ui-monospace,Consolas,monospace}"
     + "#ID .ver{margin-top:6px;text-align:right;font-size:10px;color:var(--muted)}";
 
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]; }); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]; }); }
   function apClass(v) { return v >= FULL ? "full" : v >= FULL / 2 ? "mid" : v > 0 ? "low" : "zero"; }
   // Tags after a member's name in the Activity list: Discord link and how active they've been over the last week.
   var TAG_DAYS = 7, NEW_DAYS = 2; // members who joined less than NEW_DAYS ago are tagged "new" instead of judged
@@ -5453,14 +5453,14 @@ function reporter() {
     else if (lastPath === BAR && missions.length) { var mode = mqMode(); h = "<span class='mc' title='" + MQ_MODES[mode].title + "'>🎯 <b>" + esc(mqRank(mode).bs.name) + "</b></span>" + h; }
     if (nw) {
       var side = warSignups(last.fam)[nw.side.attack ? "attack" : "defense"], n = list.filter(function (m) { return side && side.ids[m.id]; }).length;
-      h += "<span class='mc' title='" + (nw.side.attack ? "Our attack on " : "Defence against ") + esc(nw.side.foe) + ": " + n + " of " + list.length + " registered'><i>" + (nw.side.attack ? ATK_ICON : DEF_ICON) + "</i><b>" + leftText(startOf(nw.w) - Date.now()) + "</b> " + n + "/" + list.length + "</span>";
+      h += "<span class='mc' title='" + (nw.side.attack ? "Our attack on " : "Defence against ") + esc(warFoe(last.fam, nw.w)) + ": " + n + " of " + list.length + " registered'><i>" + (nw.side.attack ? ATK_ICON : DEF_ICON) + "</i><b>" + leftText(startOf(nw.w) - Date.now()) + "</b> " + n + "/" + list.length + "</span>";
     }
     h += "<span class='mc' title='Until the daily reset'>⏳ <b>" + untilReset() + "</b></span>";
     var p = last.fam.private, now = Date.now();
     if (p) {
       Object.keys(BOOSTS).forEach(function (k) {
         var left = boostEnd(p, k) - now;
-        if (("xpBoostUntil" in p || "xpBoost" in p) && left <= DAY) { h += "<span class='mc warn' title='" + BOOSTS[k] + " boost " + (left > 0 ? "ends soon" : "has ended") + "'>🚀 <b>" + BOOSTS[k] + " " + (left > 0 ? leftText(left) : "off") + "</b></span>"; }
+        if (((k + "BoostUntil") in p || (k + "Boost") in p) && left <= DAY) { h += "<span class='mc warn' title='" + BOOSTS[k] + " boost " + (left > 0 ? "ends soon" : "has ended") + "'>🚀 <b>" + BOOSTS[k] + " " + (left > 0 ? leftText(left) : "off") + "</b></span>"; }
       });
     }
     return h;
@@ -7081,9 +7081,10 @@ function reporter() {
   }
   function showPopup(tag, title, body, href) {
     try {
-      var n = new Notification(title, { body: body, icon: INTRO_LOGO, tag: "syn-" + tag });
+      var n = new Notification(title, { body: body, icon: INTRO_LOGO, tag: "syn-" + tag, renotify: true }); // renotify: a second one with the same tag shows too
       n.onclick = function () { window.focus(); gameNavigate(href); n.close(); };
-    } catch (e) { popNote = "The browser wouldn't show a pop-up: " + (e && e.message || e); }
+      n.onerror = function () { popNote = "The browser couldn't show the pop-up."; redraw(); };
+    } catch (e) { popNote = "The browser wouldn't show a pop-up: " + (e && e.message || e); redraw(); }
   }
   function checkPopups() {
     var s = load();
