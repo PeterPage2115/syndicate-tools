@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.51.0
+// @version      2.52.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.51.0";
+  var VERSION = "2.52.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.52.0": [
+      "Fixes and additions from PeterPage: names with an apostrophe no longer break tooltips, the war tooltip shows clean family names, the Cash boost chip checks the right boost, and repeated pop-ups show again. The family panel now also checks real fights against the fight rules and shows the time to the next family level on the Today tab."
+    ],
     "2.51.0": [
       "New members get a short welcome in the family chat from one of the characters, each in their own style. Members who come back get a welcome back."
     ],
