@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.53.0
+// @version      2.54.0
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.53.0";
+  var VERSION = "2.54.0";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -537,7 +537,7 @@ function reporter() {
     + "#ID button.icon{padding:4px 7px;font-size:13px;line-height:1}#ID button.vol{font-size:12px;white-space:nowrap}"
     + "#ID .volrow{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12px;color:var(--muted)}#ID .volrow input{flex:1;margin:0;padding:0;border:0;background:none;accent-color:var(--accent);cursor:pointer}#ID .volrow .vv{min-width:34px;text-align:right;color:var(--fg)}"
     + "#ID button.tag.away{border:0;font:400 10px/1.5 system-ui,sans-serif;letter-spacing:0;text-transform:none;padding:0 6px;border-radius:9px;cursor:pointer;background:rgba(124,196,255,.14);color:#9fd2ff}#ID table.mem td.tg{position:relative}#ID button.awaybtn{position:absolute;left:-16px;top:50%;transform:translateY(-50%);border:0;background:none;padding:0 2px;font-size:11px;line-height:1;cursor:pointer;opacity:0}#ID tr:hover .awaybtn{opacity:.55}#ID .awaybtn:hover{opacity:1}"
-    + "#ID .msrow{display:flex;align-items:center;gap:6px;margin:8px 0 2px}#ID input.msearch{flex:1;min-width:0;width:auto;margin:0;font-family:inherit}#ID .seg.area button{padding:5px 9px;letter-spacing:.02em;white-space:nowrap}#ID .pick{font:normal 28px/1.1 Impact,'Arial Narrow',sans-serif;color:var(--accent);margin:2px 0 4px}#ID .mqhead{display:flex;align-items:center;gap:8px;margin:10px 0 6px}#ID .lead{font-size:12px;color:var(--muted);margin:0 0 6px}#ID .lead b.x{color:var(--up)}#ID .lead b.c{color:#93d36d}#ID table.mq th:nth-child(2),#ID table.mq td:nth-child(2){text-align:right}#ID table.mq td{padding:6px;vertical-align:top}#ID table.mq th:first-child,#ID table.mq td:first-child{text-align:left;color:var(--fg)}#ID table.mq th:first-child{color:var(--muted)}#ID table.mq td.x{color:var(--up);font-weight:700}#ID table.mq td.c{color:#93d36d;font-weight:700}#ID table.mq tr.best td{background:color-mix(in srgb,var(--accent) 10%,transparent)}#ID table.mq tr.rare td{background:color-mix(in srgb,var(--c) 13%,transparent)}#ID table.mq tr.best td:first-child{box-shadow:inset 3px 0 0 var(--accent)}#ID table.mq tr.best .nm{font-weight:700}#ID table.mq tr.best td.sc{color:var(--accent);font-weight:700}#ID .ib{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font:700 9px/1.6 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--c);color:var(--c);vertical-align:1px}#ID .ib.rare{background:var(--c);color:#fff;animation:synGlow 1.6s ease-in-out infinite}@keyframes synGlow{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 9px 2px var(--c)}}@media (prefers-reduced-motion:reduce){#ID .ib.rare{animation:none}}#ID .mqitem{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--muted)}#ID .mqitem img{width:38px;height:22px;object-fit:contain;background:var(--fg);border-radius:4px;padding:2px}#ID .mqrate{margin-top:4px;font-size:11.5px;line-height:1.35;color:var(--muted);cursor:help}#ID .mqrate b{display:block;font-weight:700;color:var(--fg)}#ID .mqrate.up b{color:#93d36d}#ID .mqrate.down b{color:#ff8a8a}#ID .gb{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;font:700 10px/1.6 system-ui,sans-serif;background:#f2c94c;color:#2b1d00;vertical-align:1px}#ID table.mq tr.gold td{background:color-mix(in srgb,#f2c94c 16%,transparent)}#ID table.mq tr.gold td:first-child{box-shadow:inset 3px 0 0 #f2c94c}#ID .mqgold{font-size:12px;margin:0 0 6px;padding:5px 8px;border-radius:6px;border:1px solid #f2c94c;color:#f2c94c;background:color-mix(in srgb,#f2c94c 10%,transparent)}#ID .mqgold b{color:var(--fg)}#ID .golink{color:var(--accent);font-weight:600}#ID table.dq th.here{background:var(--accent);color:var(--on-accent);border-radius:6px 6px 0 0}#ID table.dq td.here{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--fg);font-weight:600}#ID a.mrun{position:relative;display:flex;justify-content:space-between;align-items:center;gap:8px;height:22px;margin-top:8px;padding:0 8px;border-radius:6px;overflow:hidden;background:var(--soft);color:var(--fg);font-size:12px;text-decoration:none}#ID a.mrun:hover{outline:1px solid var(--accent)}#ID .mfill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.38;transition:width 1s linear}#ID a.mrun.ready .mfill{background:#6bb133}#ID .mtxt,#ID .mleft{position:relative;white-space:nowrap}#ID .mleft{font-weight:600;font-variant-numeric:tabular-nums}#ID .mqstat{margin:0 0 5px;padding:5px 8px;border-radius:8px;background:var(--soft);font-size:12px;color:var(--muted)}#ID .mqstat b{color:var(--fg);font-weight:600}#ID .mqstat.warn,#ID .mqstat.warn b{color:#e8c46a}#ID .mqstat.ok,#ID .mqstat.ok b{color:#93d36d}#ID .lvline{margin:0 0 6px;padding:5px 8px;border-radius:8px;background:var(--soft);font-size:12px;color:var(--muted);cursor:help}#ID .lvline b{color:var(--fg);font-weight:600}#ID .dqhead{display:flex;align-items:center;gap:8px;margin:8px 0 6px;font-size:12px;color:var(--muted)}#ID .dqfacts{font-size:12px;color:var(--muted);margin:0 0 6px}#ID .dqfacts b{color:var(--fg);font-weight:600}#ID table.dq td,#ID table.dq th{padding:5px 6px}#ID table.dq td.nm2{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ID .cdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}#ID .cico{width:15px;height:15px;object-fit:contain;margin-right:5px;vertical-align:-3px}#ID table.dq td.w{font-weight:700}#ID table.dq td.w.hi{color:#93d36d}#ID table.dq td.w.md{color:#e8c46a}#ID table.dq td.w.lo{color:#ff8a8a}#ID table.dq tr.below td:not(.w){opacity:.65}#ID table.dq a.fight{color:var(--accent);font-weight:600;white-space:nowrap;text-decoration:none}#ID table.dq a.fight:hover{text-decoration:underline}#ID .mqnote{margin-top:6px;font-size:11px;color:var(--muted)}#ID .remind{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:11px;color:var(--muted)}"
+    + "#ID .msrow{display:flex;align-items:center;gap:6px;margin:8px 0 2px}#ID input.msearch{flex:1;min-width:0;width:auto;margin:0;font-family:inherit}#ID .seg.area button{padding:5px 9px;letter-spacing:.02em;white-space:nowrap}#ID .pick{font:normal 28px/1.1 Impact,'Arial Narrow',sans-serif;color:var(--accent);margin:2px 0 4px}#ID .mqhead{display:flex;align-items:center;gap:8px;margin:10px 0 6px}#ID .lead{font-size:12px;color:var(--muted);margin:0 0 6px}#ID .lead b.x{color:var(--up)}#ID .lead b.c{color:#93d36d}#ID table.mq th:nth-child(2),#ID table.mq td:nth-child(2){text-align:right}#ID table.mq td{padding:6px;vertical-align:top}#ID table.mq.pol th,#ID table.mq.pol td{text-align:right}#ID table.mq.pol th:first-child,#ID table.mq.pol td:first-child{text-align:left}#ID table.mq th:first-child,#ID table.mq td:first-child{text-align:left;color:var(--fg)}#ID table.mq th:first-child{color:var(--muted)}#ID table.mq td.x{color:var(--up);font-weight:700}#ID table.mq td.c{color:#93d36d;font-weight:700}#ID table.mq tr.best td{background:color-mix(in srgb,var(--accent) 10%,transparent)}#ID table.mq tr.rare td{background:color-mix(in srgb,var(--c) 13%,transparent)}#ID table.mq tr.best td:first-child{box-shadow:inset 3px 0 0 var(--accent)}#ID table.mq tr.best .nm{font-weight:700}#ID table.mq tr.best td.sc{color:var(--accent);font-weight:700}#ID .ib{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font:700 9px/1.6 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--c);color:var(--c);vertical-align:1px}#ID .ib.rare{background:var(--c);color:#fff;animation:synGlow 1.6s ease-in-out infinite}@keyframes synGlow{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 9px 2px var(--c)}}@media (prefers-reduced-motion:reduce){#ID .ib.rare{animation:none}}#ID .mqitem{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--muted)}#ID .mqitem img{width:38px;height:22px;object-fit:contain;background:var(--fg);border-radius:4px;padding:2px}#ID .mqrate{margin-top:4px;font-size:11.5px;line-height:1.35;color:var(--muted);cursor:help}#ID .mqrate b{display:block;font-weight:700;color:var(--fg)}#ID .mqrate.up b{color:#93d36d}#ID .mqrate.down b{color:#ff8a8a}#ID .gb{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;font:700 10px/1.6 system-ui,sans-serif;background:#f2c94c;color:#2b1d00;vertical-align:1px}#ID table.mq tr.gold td{background:color-mix(in srgb,#f2c94c 16%,transparent)}#ID table.mq tr.gold td:first-child{box-shadow:inset 3px 0 0 #f2c94c}#ID .mqgold{font-size:12px;margin:0 0 6px;padding:5px 8px;border-radius:6px;border:1px solid #f2c94c;color:#f2c94c;background:color-mix(in srgb,#f2c94c 10%,transparent)}#ID .mqgold b{color:var(--fg)}#ID .golink{color:var(--accent);font-weight:600}#ID table.dq th.here{background:var(--accent);color:var(--on-accent);border-radius:6px 6px 0 0}#ID table.dq td.here{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--fg);font-weight:600}#ID a.mrun{position:relative;display:flex;justify-content:space-between;align-items:center;gap:8px;height:22px;margin-top:8px;padding:0 8px;border-radius:6px;overflow:hidden;background:var(--soft);color:var(--fg);font-size:12px;text-decoration:none}#ID a.mrun:hover{outline:1px solid var(--accent)}#ID .mfill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.38;transition:width 1s linear}#ID a.mrun.ready .mfill{background:#6bb133}#ID .mtxt,#ID .mleft{position:relative;white-space:nowrap}#ID .mleft{font-weight:600;font-variant-numeric:tabular-nums}#ID .mqstat{margin:0 0 5px;padding:5px 8px;border-radius:8px;background:var(--soft);font-size:12px;color:var(--muted)}#ID .mqstat b{color:var(--fg);font-weight:600}#ID .mqstat.warn,#ID .mqstat.warn b{color:#e8c46a}#ID .mqstat.ok,#ID .mqstat.ok b{color:#93d36d}#ID .lvline{margin:0 0 6px;padding:5px 8px;border-radius:8px;background:var(--soft);font-size:12px;color:var(--muted);cursor:help}#ID .lvline b{color:var(--fg);font-weight:600}#ID .dqhead{display:flex;align-items:center;gap:8px;margin:8px 0 6px;font-size:12px;color:var(--muted)}#ID .dqfacts{font-size:12px;color:var(--muted);margin:0 0 6px}#ID .dqfacts b{color:var(--fg);font-weight:600}#ID table.dq td,#ID table.dq th{padding:5px 6px}#ID table.dq td.nm2{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ID .cdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}#ID .cico{width:15px;height:15px;object-fit:contain;margin-right:5px;vertical-align:-3px}#ID table.dq td.w{font-weight:700}#ID table.dq td.w.hi{color:#93d36d}#ID table.dq td.w.md{color:#e8c46a}#ID table.dq td.w.lo{color:#ff8a8a}#ID table.dq tr.below td:not(.w){opacity:.65}#ID table.dq a.fight{color:var(--accent);font-weight:600;white-space:nowrap;text-decoration:none}#ID table.dq a.fight:hover{text-decoration:underline}#ID .mqnote{margin-top:6px;font-size:11px;color:var(--muted)}#ID .remind{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font-size:11px;color:var(--muted)}"
     + "#ID .seg{display:inline-flex;border:1px solid var(--strong);border-radius:6px;overflow:hidden}#ID .seg button{border:0;border-radius:0;padding:5px 8px}#ID .seg button+button{border-left:1px solid var(--strong)}#ID .seg button.on{background:var(--accent);color:var(--on-accent)}"
     + "#ID .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}"
     // The game's hover boxes are placed against the whole window, so they can land on the panel: they go on top. Its dialogs stay below, as before.
@@ -844,6 +844,105 @@ function reporter() {
         + "</td><td" + (energyNow != null && m.energy > energyNow ? " style='color:#e8c46a' title='Enough energy in " + leftText(energyReadyAt(energyNow, m.energy) - Date.now()) + "'" : "") + ">" + m.energy + "</td><td class='" + (m === r.bx ? "x" : "") + "'>" + fmt(m.xpr) + "</td><td class='" + (m === r.bc ? "c" : "") + "'>" + fmt(m.cr) + "</td><td class='sc'>" + Math.round(m.score) + "</td></tr>";
     });
     return h + "</tbody></table>" + (onBar ? "" : "<div class='mqnote'>From your last visit. " + link + " for the current missions.</div>");
+  }
+
+  // ===== Police odds =====
+  // Counts how often the police or SWAT show up, only reading what the game already does. After a fight is claimed (a mission
+  // that ends in a fight, a duel, a gang war fight, …) the game asks its server whether the police come and writes the answer
+  // into its "police" query with setQueryData: {encounter: {id, type: "police" | "swat", badges, opponent} | null, replay, effect}.
+  // Every such write outside the police page is one check. The fight before it is told by the page it was on, and for a mission by
+  // the mission that was running last. The police fight's result comes later as replay {id, won, effect: {kind, value}, …}.
+  // s.police = {since, checks: [{at, k: kind, g: giver, e: "police" | "swat" | 0}], fights: [{id, at, t: type, won, fx: kind, v}],
+  // runs: {giver: missions finished}, cur: {id, giver}}. Missions finished come from the running mission ("getActiveQuest") changing.
+  var POLICE_KEEP = 1500, policeSub = null, policeSeen = {}, lastEnc = null;
+  var POLICE_KINDS = { duel: "Duels", gangwar: "Gang war", survival: "Survival", wanted: "Wanted", mission: "Missions", other: "Other fights" };
+  function policeKind(path) {
+    var p = String(path || "");
+    return /^\/game\/duel\/survival/.test(p) ? "survival" : /^\/game\/(duel|wanted)\b/.test(p) && /wanted/.test(p) ? "wanted" : /^\/game\/duel\b/.test(p) ? "duel"
+      : /^\/game\/gangwar\b/.test(p) ? "gangwar" : /^\/game\/(godfather|bar|quest|mission|city)\b/.test(p) || /fight/.test(p) && !/gangwar|duel/.test(p) ? "mission" : "other";
+  }
+  function policeStore(s) { return s.police = s.police || { since: Date.now(), checks: [], fights: [], runs: {}, cur: null }; }
+  function policeWatch() {
+    if (!client) { return; }
+    if (!policeSub) {
+      policeSub = client.getQueryCache().subscribe(function (ev) {
+        try {
+          var q = ev && ev.query;
+          if (!q || ev.type !== "updated" || !q.queryKey || q.queryKey[0] !== "police" || !ev.action || ev.action.type !== "success") { return; }
+          policeSeen.at = Date.now();
+          notePolice(ev.action.data !== undefined ? ev.action.data : q.state.data, !!ev.action.manual);
+        } catch (e) {}
+      });
+    }
+    // Missions finished: the running mission changed or ended.
+    var aq = client.getQueryCache().find({ queryKey: ["getActiveQuest"] }), d = aq && aq.state.data, id = d && d.questId != null ? String(d.questId) + "@" + d.startedAt : null;
+    var s = load(), pd = s.police, cur = pd && pd.cur;
+    if ((cur ? cur.id : null) === id || aq && aq.state.status !== "success") { return; }
+    pd = policeStore(s);
+    if (cur && cur.giver) { pd.runs[cur.giver] = (pd.runs[cur.giver] || 0) + 1; pd.last = { giver: cur.giver, at: Date.now() }; }
+    pd.cur = id ? { id: id, giver: d.data && d.data.giver || "" } : null;
+    save(s);
+  }
+  function notePolice(data, manual) {
+    if (!data || typeof data !== "object") { return; }
+    var s = load(), pd = policeStore(s), changed = false, now = Date.now(), enc = data.encounter, rp = data.replay;
+    if (enc && enc.id != null) { lastEnc = { id: String(enc.id), type: enc.type === "swat" ? "swat" : "police" }; }
+    // A check: written by the game right after a fight was claimed (not by the police page itself).
+    if (manual && !/^\/game\/police\b/.test(location.pathname)) {
+      var k = policeKind(location.pathname || lastPath), g = "";
+      if (k === "mission" || k === "other") { var l = pd.last; if (l && now - l.at < 15 * 60000) { g = l.giver; k = "mission"; } }
+      pd.checks.push({ at: now, k: k, g: g, e: enc ? (enc.type === "swat" ? "swat" : "police") : 0 });
+      pd.checks = pd.checks.slice(-POLICE_KEEP); changed = true;
+    }
+    if (rp && rp.id != null && rp.foughtAt && !pd.fights.some(function (f) { return f.id === String(rp.id); })) {
+      var fx = rp.effect && rp.effect.kind ? rp.effect : null;
+      pd.fights.push({ id: String(rp.id), at: now, t: lastEnc ? lastEnc.type : "", won: !!rp.won, fx: fx ? fx.kind : "", v: fx ? +fx.value || 0 : 0 });
+      pd.fights = pd.fights.slice(-POLICE_KEEP); changed = true;
+    }
+    if (changed) { save(s); redraw(); }
+  }
+  // Odds as "1 in N", with a 95% range (Wilson) so a few lucky hits don't look like a sure thing.
+  function oddsText(hits, n) {
+    if (!n) { return "–"; }
+    if (!hits) { return "none yet in " + n; }
+    var z = 1.96, p = hits / n, den = 1 + z * z / n, mid = (p + z * z / (2 * n)) / den, half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den;
+    var one = function (x) { return x > 0 ? Math.max(1, Math.round(1 / x)) : "∞"; };
+    return "1 in " + one(p) + " <span class='idle'>(" + one(mid + half) + "–" + one(Math.max(0, mid - half)) + ")</span>";
+  }
+  function policeHtml() {
+    var s = load(), pd = s.police;
+    var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span></div>";
+    if (!pd || !pd.checks.length) {
+      return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights, and what they give. It starts counting with your next fight; nothing to show yet.</div>";
+    }
+    var c = pd.checks, n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
+    h += "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>";
+    var rows = {};
+    c.forEach(function (x) { var key = x.k === "mission" && x.g ? "m:" + x.g : x.k; var r = rows[key] = rows[key] || { n: 0, p: 0, w: 0, label: x.k === "mission" && x.g ? mqNice(x.g) + " missions" : POLICE_KINDS[x.k] || x.k }; r.n++; if (x.e === "police") { r.p++; } if (x.e === "swat") { r.w++; } });
+    rows.all = { n: n, p: pol, w: swat, label: "<b>All fights</b>" };
+    Object.keys(rows).sort(function (a, b) { return a === "all" ? 1 : b === "all" ? -1 : rows[b].n - rows[a].n; }).forEach(function (k) {
+      var r = rows[k];
+      h += "<tr" + (k === "all" ? " style='font-weight:700'" : "") + "><td>" + (k === "all" ? r.label : esc(r.label)) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
+    });
+    h += "</tbody></table>";
+    // Missions that end in a fight, per mission giver.
+    var gv = Object.keys(pd.runs || {}).filter(function (g) { return pd.runs[g] >= 3; });
+    if (gv.length) {
+      h += "<div class='mqnote'>Missions ending in a fight: " + gv.map(function (g) {
+        var f = c.filter(function (x) { return x.k === "mission" && x.g === g; }).length;
+        return esc(mqNice(g)) + " " + Math.min(f, pd.runs[g]) + "/" + pd.runs[g];
+      }).join(" · ") + "</div>";
+    }
+    // What the police fights gave.
+    var fights = pd.fights || [];
+    if (fights.length) {
+      var names = { mission_xp: "mission XP", mission_cash: "mission cash", duel_honor: "duel honor" }, out = {};
+      fights.forEach(function (f) { var key = (f.t === "swat" ? "SWAT" : "Police") + " " + (f.won ? "won" : "lost") + (f.fx ? ": " + (f.v > 0 ? "+" : "") + f.v + "% " + (names[f.fx] || f.fx) : f.won ? ": badges / XP and cash" : ""); out[key] = (out[key] || 0) + 1; });
+      var xp = fights.filter(function (f) { return f.won && f.fx === "mission_xp" && f.v > 0; }).length;
+      h += "<div class='mqnote'>" + Object.keys(out).sort().map(function (k) { return esc(k) + " ×" + out[k]; }).join(" · ")
+        + "<br><b>Mission XP boost</b>: " + oddsText(xp, n) + " fights</div>";
+    }
+    return h + "<div class='mqnote'>Counting since " + shortDay(pd.since) + ". 1 in N per fight, with the likely range in brackets; it gets sharper with every police or SWAT that shows up (20–30 make a solid number).</div>";
   }
 
   // ===== Personal: duel scan =====
@@ -1580,7 +1679,7 @@ function reporter() {
         return "<button type='button' data-ptab='" + o[0] + "'" + (personalTab === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
       }).join("") + "</div>";
       var pt = personalTab;
-      box.innerHTML = html + ((pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : missionHtml()))
+      box.innerHTML = html + ((pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : missionHtml() + policeHtml()))
         + "<div class='ver'>" + (("Family panel")) + " v" + VERSION + "</div>";
       place(); tipTitles();
       return;
@@ -1911,6 +2010,7 @@ function reporter() {
     hookToday();
     
     checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
+    policeWatch();
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
