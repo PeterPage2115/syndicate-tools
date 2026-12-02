@@ -286,7 +286,7 @@ function reporter() {
   // Time to the next family level. The game doesn't say what family XP comes from, so it's measured: s.famXp keeps the family's XP
   // every half hour for a week, and the pace is the change since the oldest of those. Until there are 6 hours of that, the average
   // AP per day from the history stands in, assuming 1 AP is 1 XP, and is marked as a rough estimate.
-  var FAM_XP_EVERY = 30 * 60000, FAM_XP_KEEP = 7 * 864e5;
+  var FAM_XP_EVERY = 30 * 60000, FAM_XP_KEEP = 7 * 864e5, FAM_XP_MIN = 6 * 36e5;
   function trackFamXp() {
     var fam = last && last.fam;
     if (!fam || typeof fam.xp !== "number") { return; }
@@ -294,6 +294,33 @@ function reporter() {
     if (end && now - end.t < FAM_XP_EVERY) { return; }
     s.famXp = log.filter(function (x) { return now - x.t <= FAM_XP_KEEP; }).concat([{ t: now, xp: fam.xp }]);
     save(s);
+  }
+  function famEta(s, fam) {
+    if (typeof fam.xp !== "number" || fam.nextLevelXp == null) { return null; }
+    var left = fam.nextLevelXp - fam.xp, now = Date.now(), first = (s.famXp || []).filter(function (x) { return now - x.t <= FAM_XP_KEEP; })[0];
+    if (left <= 0) { return null; }
+    if (first && now - first.t >= FAM_XP_MIN && fam.xp > first.xp) {
+      var rate = (fam.xp - first.xp) / (now - first.t);
+      return { left: left, ms: left / rate, perDay: rate * 864e5, how: now - first.t >= 864e5 ? "measured" : "early", since: first.t };
+    }
+    // Finished days only: today isn't over.
+    var h = s.hist || {}, mid = Math.floor(now / 864e5) * 864e5, totals = [];
+    for (var i = 1; i <= 7; i++) {
+      var r = h[new Date(mid - i * 864e5).toISOString().slice(0, 10)];
+      if (r) { totals.push(Object.keys(r).reduce(function (a, id) { return a + (r[id].ap || 0); }, 0)); }
+    }
+    if (!totals.length) { return null; }
+    var avg = totals.reduce(function (a, v) { return a + v; }, 0) / totals.length;
+    return avg > 0 ? { left: left, ms: left / avg * 864e5, perDay: avg, how: "rough", days: totals.length } : null;
+  }
+  function famEtaHtml(s, fam) {
+    if (typeof fam.level !== "number") { return ""; }
+    if (fam.nextLevelXp == null) { return "<div class='lvline'>🏰 Family level <b>" + fam.level + "</b> · max level</div>"; }
+    var eta = famEta(s, fam), to = fam.level + 1;
+    if (!eta) { return "<div class='lvline' title='Starts showing a time after a day of history, or 6 hours of watching the family XP.'>🏰 Level <b>" + fam.level + "</b> → " + to + (typeof fam.xp === "number" ? " · <b>" + Math.max(0, fam.nextLevelXp - fam.xp).toLocaleString("en-US") + "</b> XP to go" : "") + "</div>"; }
+    var tip = eta.how === "rough" ? "Rough: assumes 1 AP is 1 XP, from an average of " + Math.round(eta.perDay).toLocaleString("en-US") + " AP a day over the last " + eta.days + " day" + (eta.days === 1 ? "" : "s") + ". It switches to the real XP gain after 6 hours of watching it."
+      : "The family gained about " + Math.round(eta.perDay).toLocaleString("en-US") + " XP a day since " + new Date(eta.since).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) + (eta.how === "early" ? ". Under a day of data so far, so this still swings with the time of day." : ".");
+    return "<div class='lvline' title='" + esc(tip) + "'>🏰 Level <b>" + fam.level + "</b> → " + to + " · <b>" + eta.left.toLocaleString("en-US") + "</b> XP to go · about <b>" + leftText(eta.ms) + "</b>" + (eta.how === "measured" ? "" : " <span class='idle'>(rough)</span>") + "</div>";
   }
 
 
@@ -1495,7 +1522,7 @@ function reporter() {
         return "<button type='button' data-ptab='" + o[0] + "'" + (personalTab === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
       }).join("") + "</div>";
       var pt = personalTab;
-      box.innerHTML = html + ((pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() + myActivityHtml(s) : missionHtml()))
+      box.innerHTML = html + ((pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : missionHtml()))
         + "<div class='ver'>" + (("Family panel")) + " v" + VERSION + "</div>";
       place(); tipTitles();
       return;

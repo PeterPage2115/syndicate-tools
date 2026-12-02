@@ -5566,7 +5566,7 @@ function reporter() {
       }).join("") + "</div>";
       var pt = personalTab;
       box.innerHTML = html + (MEMBER
-        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() + myActivityHtml(s) : missionHtml())
+        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : missionHtml())
         : (pt === "duels" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() : missionHtml()))
         + "<div class='ver'>" + (MEMBER ? "Family panel" : "Activity") + " v" + VERSION + "</div>";
       place(); tipTitles();
