@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.55.0
+// @version      2.56.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.55.0";
+  var VERSION = "2.56.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.56.0": [
+      "Several game accounts in one browser now each keep their own panel data (missions, Today, police odds, timers, fight checks, and in the member panel the family activity too). The panel shows the name of the account logged in at the top. What was saved before goes to the first account that logs in after the update."
+    ],
     "2.55.0": [
       "Police odds is simpler: one row each for gang war, duels and missions. Gang war now counts only fights you won (it starts again from zero), the same police waiting for you is no longer counted twice, and the missions-ending-in-a-fight line is gone."
     ],
@@ -382,8 +385,65 @@ function reporter() {
 
   // Settings and the last report live in this browser only:
   // { webhook, sentDay, sentAt, base: {id: {name, level, gold}}, prev, min, lock }
-  function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { return {}; } }
-  function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
+  // Several game accounts in one browser each keep their own data: the account logged in (getMe id) gets its own store,
+  // KEY + "@" + id. In the member edition everything is per account except the panel's look (SHARED); in the leader edition
+  // only your own fights and timers are (PERSONAL), the family, Discord and report data stay with the browser.
+  // The first account seen after the update takes over what was saved before (s.acctSplit marks that done).
+  // Until the game says who is logged in, per-account fields read as empty and aren't written.
+  var ACCT = null, ACCT_NAME = "";
+  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1 };
+  var PERSONAL = { police: 1, cityTimers: 1, fightCheck: 1, duelScan: 1, gangScan: 1, duelLog: 1, duelKeys: 1, duelSeenIds: 1, duelDefended: 1, duelAttacks: 1, duelAdvice: 1 };
+  function perAcct(k) { return MEMBER ? !SHARED[k] : !!PERSONAL[k]; }
+  function readKey(k) { try { var v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
+  function writeKey(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  // Other stores that belong to one account: [old key, key for this account].
+  function acctKeys(id) { return [["syn-today", "syn-today@" + id], ["syn-mission", "syn-mission@" + id]].concat(MEMBER ? [[KEY + "-old", KEY + "-old@" + id]] : []); }
+  function acctCheck() {
+    if (!client) { return; }
+    var q = client.getQueryCache().find({ queryKey: ["getMe"] }), d = q && q.state.data, u = d && (d.id != null ? d : d.user);
+    if (!u || u.id == null) { return; }
+    var id = String(u.id);
+    ACCT_NAME = u.name || u.login || ACCT_NAME;
+    if (ACCT === id) { return; }
+    // Another account logged in without a page load: start clean, so nothing from the last one stays in memory.
+    if (ACCT) { ACCT = null; location.reload(); return; }
+    ACCT = id;
+    var base = readKey(KEY);
+    if (base.acctSplit) { return; }
+    var mine = {}, moved = false;
+    Object.keys(base).forEach(function (k) { if (perAcct(k)) { mine[k] = base[k]; delete base[k]; moved = true; } });
+    if (moved && !localStorage.getItem(KEY + "@" + id)) { writeKey(KEY + "@" + id, mine); }
+    acctKeys(id).forEach(function (p) {
+      try {
+        var v = localStorage.getItem(p[0]);
+        if (v == null) { return; }
+        var o = null; try { o = JSON.parse(v); } catch (e) {}
+        // Today knows whose it was: it goes to that account.
+        var to = p[0] === "syn-today" && o && o.id != null ? "syn-today@" + o.id : p[1];
+        if (localStorage.getItem(to) == null) { localStorage.setItem(to, v); }
+        localStorage.removeItem(p[0]);
+      } catch (e) {}
+    });
+    base.acctSplit = true;
+    writeKey(KEY, base);
+  }
+  function acctKey(k) { acctCheck(); return ACCT ? k + "@" + ACCT : null; }
+  function load() {
+    acctCheck();
+    var s = readKey(KEY);
+    Object.keys(s).forEach(function (k) { if (perAcct(k)) { delete s[k]; } });
+    if (ACCT) { var a = readKey(KEY + "@" + ACCT); Object.keys(a).forEach(function (k) { if (perAcct(k)) { s[k] = a[k]; } }); }
+    return s;
+  }
+  function save(s) {
+    acctCheck();
+    var base = readKey(KEY), mine = {};
+    Object.keys(base).forEach(function (k) { if (!perAcct(k) || ACCT) { delete base[k]; } }); // before the account is known, old per-account data stays
+    Object.keys(s).forEach(function (k) { if (perAcct(k)) { mine[k] = s[k]; } else { base[k] = s[k]; } });
+    if (ACCT) { base.acctSplit = true; }
+    writeKey(KEY, base);
+    if (ACCT) { writeKey(KEY + "@" + ACCT, mine); }
+  }
   // 2.35.0: the game bans automation, so the features that acted in the game by themselves were removed, and their saved switches with them.
   if (!MEMBER) (function () {
     var s = load(), gone = false;
@@ -1430,7 +1490,8 @@ function reporter() {
   // ids, a new family), so the first time a version with this runs, days before then move out too. s.famId = the family
   // they count for. The old days and records go to their own storage key (OLD_KEY), so they don't slow down every load(),
   // and into the backup file.
-  var GAME_RESET = "2026-11-27", OLD_KEY = KEY + "-old";
+  var GAME_RESET = "2026-11-27", OLD_BASE = KEY + "-old";
+  function oldKey() { return MEMBER ? acctKey(OLD_BASE) : OLD_BASE; }
   function newSeason() {
     if (!last || !last.fam || last.fam.id == null) { return; }
     var s = load(), id = String(last.fam.id), h = s.hist || {};
@@ -1439,7 +1500,7 @@ function reporter() {
     if (gone.length || s.famId) {
       var old = { until: dayKey(Date.now()), famId: s.famId || null, hist: {}, records: s.records || null };
       gone.forEach(function (k) { old.hist[k] = h[k]; delete h[k]; });
-      try { localStorage.setItem(OLD_KEY, JSON.stringify(old)); } catch (e) {}
+      try { if (oldKey()) localStorage.setItem(oldKey(), JSON.stringify(old)); } catch (e) {}
       s.hist = h;
       ["records", "recordSaid", "rankSeen", "overTier", "overSaid", "memHonor", "memHonorAt"].forEach(function (k) { delete s[k]; });
       ensureRecords(s);
@@ -1460,7 +1521,7 @@ function reporter() {
     var s = load();
     if (s.idsFrom === GAME_RESET && s.idsMore === GAME_RESET) { return; }
     var now = Date.now(), wars = {}, old = null, done = {};
-    try { old = JSON.parse(localStorage.getItem(OLD_KEY) || "null"); } catch (e) {}
+    try { old = JSON.parse(localStorage.getItem(oldKey() || "") || "null"); } catch (e) {}
     old = old || { until: dayKey(now) };
     var stash = function (k, v) { if (v && old[k] === undefined) { old[k] = v; } };
     warsOf(last.fam).forEach(function (w) {
@@ -1492,7 +1553,7 @@ function reporter() {
       });
       s.idsMore = GAME_RESET;
     }
-    try { localStorage.setItem(OLD_KEY, JSON.stringify(old)); } catch (e) {}
+    try { if (oldKey()) localStorage.setItem(oldKey(), JSON.stringify(old)); } catch (e) {}
     save(s);
   }
   // Days in a row at 0 points, counting back from the day before `upTo` (a day start). A day without data ends the run.
@@ -1907,7 +1968,7 @@ function reporter() {
   function backupData() {
     var data = { app: "syndicate-tools", version: VERSION, savedAt: new Date().toISOString(), activity: load() };
     try { data.missionReader = JSON.parse(localStorage.getItem("mr-reader") || "null"); } catch (e) {}
-    try { var old = JSON.parse(localStorage.getItem(OLD_KEY) || "null"); if (old) { data.oldServer = old; } } catch (e) {}
+    try { var old = JSON.parse(localStorage.getItem(oldKey() || "") || "null"); if (old) { data.oldServer = old; } } catch (e) {}
     return data;
   }
   function downloadBackup() {
@@ -2838,8 +2899,8 @@ function reporter() {
   // the Godfather bar. {end, name}, {none: true} when the game says none is running, or null when not known.
   function missionNext() {
     var q = client && client.getQueryCache().find({ queryKey: ["getActiveQuest"] }), run = missionRunning(), kept = null, now = Date.now();
-    try { kept = JSON.parse(localStorage.getItem(MISSION_KEY) || "null"); } catch (e) {}
-    var put = function (v) { try { localStorage.setItem(MISSION_KEY, JSON.stringify(v)); } catch (e) {} kept = v; };
+    var mk = acctKey(MISSION_KEY); try { kept = mk && JSON.parse(localStorage.getItem(mk) || "null"); } catch (e) {}
+    var put = function (v) { try { if (mk) { localStorage.setItem(mk, JSON.stringify(v)); } } catch (e) {} kept = v; };
     if (run) {
       var end = now + run.left * 1000;
       if (!kept || kept.none || Math.abs((kept.end || 0) - end) > 3000 || kept.name !== run.name) { put({ end: end, name: run.name }); }
@@ -4011,6 +4072,7 @@ function reporter() {
     + "#ID.compact table{font-size:12px}#ID.compact td,#ID.compact th{padding:3px 4px}#ID.compact table.mem tr[data-mid] td:first-child,#ID.compact table.mem th:first-child{display:none}#ID.compact table.mem tr[data-mid] td:nth-child(6),#ID.compact table.mem th:nth-child(6){display:none}#ID.compact .stats.five .stat b{font-size:16px}#ID.compact .stats.five .stat{padding:5px 4px}#ID.compact .stat span{font-size:9.5px}#ID.compact .top .seg button{padding:4px 5px;font-size:10px}"
     + "#ID.min .top{flex-wrap:wrap}#ID .mc{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:var(--muted);cursor:help}#ID .mc b{color:var(--accent);font-weight:700}#ID .mc.warn,#ID .mc.warn b{color:#e8c46a}#ID .mc i{display:inline-flex;font-style:normal}#ID .mc svg{width:12px;height:12px}#ID .minbtn{display:inline-flex;gap:4px;margin-left:auto}"
     + "#ID .top .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    + "#ID .acct{flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}"
     + "#ID .dc{display:inline-flex;color:#8f9bff;cursor:help}#ID .dc.no{color:var(--muted);opacity:.35}"
     + "#ID .tag{font-size:10px;line-height:1.5;padding:0 6px;border-radius:9px;white-space:nowrap;cursor:help}#ID .tag.good{background:rgba(107,177,51,.18);color:#93d36d}#ID .tag.mid{background:rgba(232,196,106,.16);color:#e8c46a}"
     + "#ID .tag.bad{background:rgba(255,138,138,.16);color:#ff8a8a}#ID .tag.new{background:rgba(77,178,255,.18);color:#7cc4ff}"
@@ -5219,13 +5281,13 @@ function reporter() {
     shops: "🛒 Shops", gang: "🧑‍🤝‍🧑 Gang", character: "💪 Character", away: "💤 While closed", other: "❔ Other" };
   var TODAY_PATHS = { "/game/godfather": "missions", "/game/police": "police", "/game/duel": "duels", "/game/gangwar": "gangwar", "/game/shops": "shops",
     "/game/gang": "gang", "/game/family": "family", "/game/character": "character" };
-  function todayRaw() { try { return localStorage.getItem(TODAY_KEY) || ""; } catch (e) { return ""; } }
+  function todayRaw() { try { var k = acctKey(TODAY_KEY); return k && localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function todayLoad() { var t; try { t = JSON.parse(todayRaw() || "{}"); } catch (e) { t = null; } t = t && typeof t === "object" ? t : {}; t.days = t.days || {}; return t; }
   function todaySave(t) {
     var keep = Object.keys(t.days).sort().slice(-TODAY_DAYS), days = {};
     keep.forEach(function (k) { days[k] = t.days[k]; });
     t.days = days;
-    try { localStorage.setItem(TODAY_KEY, JSON.stringify(t)); } catch (e) {}
+    try { var tk = acctKey(TODAY_KEY); if (tk) { localStorage.setItem(tk, JSON.stringify(t)); } } catch (e) {}
   }
   function todayDay(t, k, from) {
     if (!t.days[k]) { t.days[k] = { from: from, src: {}, spent: { cash: 0, gold: 0 } }; }
@@ -5670,7 +5732,7 @@ function reporter() {
     if (MEMBER) { area = "personal"; }
     html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>🎩 " + esc(last && last.fam.name || "Family") + " panel</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
-    }).join("") + "</span>") + "<span class='grow'></span>"
+    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + "</span>" : "") + "<span class='grow'></span>"
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
     if (showVol) {
