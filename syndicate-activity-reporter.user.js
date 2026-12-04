@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.57.0
+// @version      2.58.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.57.0";
+  var VERSION = "2.58.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.58.0": [
+      "Christmas look, from Dec 1 to Jan 6 every year: fairy lights, snow (gold sparkles in Miami), a Santa hat, candy-cane tabs and a Christmas countdown on the Missions tab, in each city's own colours. The ❄️ button turns the snow off, the × hides the countdown for the day."
+    ],
     "2.57.0": [
       "Family police odds: once a day every panel adds its police and SWAT counts to a family total (only the counts and a scrambled account id, no names), and Police odds on the Missions tab shows the family numbers under your own, so the real odds show up much faster. Each player can stop sharing there with one click."
     ],
@@ -394,7 +397,7 @@ function reporter() {
   // The first account seen after the update takes over what was saved before (s.acctSplit marks that done).
   // Until the game says who is logged in, per-account fields read as empty and aren't written.
   var ACCT = null, ACCT_NAME = "";
-  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1 };
+  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1 };
   var PERSONAL = { police: 1, cityTimers: 1, fightCheck: 1, duelScan: 1, gangScan: 1, duelLog: 1, duelKeys: 1, duelSeenIds: 1, duelDefended: 1, duelAttacks: 1, duelAdvice: 1, policeShare: 1 };
   function perAcct(k) { return MEMBER ? !SHARED[k] : !!PERSONAL[k]; }
   function readKey(k) { try { var v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
@@ -4094,7 +4097,56 @@ function reporter() {
     + "#ID .tabs button{flex:1;padding:6px 4px;border-color:transparent;text-transform:none;letter-spacing:0;font-size:12px;white-space:nowrap}#ID .tabs button:hover{border-color:var(--strong)}#ID .tabs button.on{background:var(--accent);color:var(--on-accent)}"
     + "#ID .setup{margin-top:10px;padding:10px;border:1px solid var(--strong);border-radius:8px;font-size:12.5px}#ID .setup ol{margin:4px 0 8px;padding-left:18px}"
     + "#ID input{width:100%;margin:4px 0 8px;padding:7px 8px;border-radius:6px;border:1px solid var(--strong);background:var(--input);color:var(--fg);font:12px ui-monospace,Consolas,monospace}"
-    + "#ID .ver{margin-top:6px;text-align:right;font-size:10px;color:var(--muted)}";
+    + "#ID .ver{margin-top:6px;text-align:right;font-size:10px;color:var(--muted)}"
+    // Christmas look (Dec 1 to Jan 6, see xmasOn): each city keeps its own look with its own Christmas colours.
+    + "#ID.xmas.ny{--bg:linear-gradient(180deg,#14301f 0%,#0d2016 60%,#0a1a12 100%);--fg:#f6efe2;--muted:#a9bfa8;--line:#1d3a28;--strong:#2c5238;--soft:#173524;--accent:#e03a3e;--on-accent:#fff;--up:#f2c14e;--input:#08150e;--gold:#f2c14e;--cane:#d3202f;--cane2:#e8454f;--rim:#c8102e;--l1:#ff4d4d;--l2:#59d97a;--l3:#6cc4ff;--l4:#f2c14e;--flake:#fff}"
+    + "#ID.xmas.miami{--accent:#ff5a5f;--on-accent:#fff;--up:#ffd479;--gold:#ffd479;--cane:#ff5a5f;--cane2:#ff8a7a;--rim:#ff5a5f;--l1:#ff5a5f;--l2:#22d3c5;--l3:#ff9ec4;--l4:#ffd479;--flake:#ffe3a3}"
+    + "#ID.xmas.hk{--accent:#ff3b4e;--on-accent:#fff;--up:#ffcc4d;--gold:#ffcc4d;--cane:#e3233a;--cane2:#ff5468;--rim:#ff3b4e;--l1:#ff3b4e;--l2:#ffcc4d;--l3:#4db2ff;--l4:#e7a3ff;--flake:#cfe6ff}"
+    + "#ID.xmas .tabs{top:-20px}#ID.xmas{border-color:var(--rim);box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,210,90,.3),0 0 22px rgba(255,60,70,.25);padding-top:20px}#ID.xmas.min{padding-top:18px}"
+    // Fairy lights along the top: two strings that twinkle in turn.
+    + "#ID.xmas::before,#ID.xmas::after{content:'';position:absolute;left:10px;right:10px;top:2px;height:14px;pointer-events:none;background-repeat:repeat-x;animation:xtw 1.6s ease-in-out infinite alternate}"
+    + "#ID.xmas::before{background-image:radial-gradient(ellipse 3.5px 4.5px at 11px 9px,var(--l1) 90%,transparent),radial-gradient(circle at 11px 9px,color-mix(in srgb,var(--l1) 55%,transparent),transparent 9px),radial-gradient(ellipse 3.5px 4.5px at 55px 9px,var(--l3) 90%,transparent),radial-gradient(circle at 55px 9px,color-mix(in srgb,var(--l3) 55%,transparent),transparent 9px),linear-gradient(rgba(120,100,70,.55),rgba(120,100,70,.55));background-size:88px 14px,88px 14px,88px 14px,88px 14px,100% 1px;background-position:0 0,0 0,0 0,0 0,0 4px}"
+    + "#ID.xmas::after{animation-delay:-.8s;background-image:radial-gradient(ellipse 3.5px 4.5px at 33px 9px,var(--l2) 90%,transparent),radial-gradient(circle at 33px 9px,color-mix(in srgb,var(--l2) 55%,transparent),transparent 9px),radial-gradient(ellipse 3.5px 4.5px at 77px 9px,var(--l4) 90%,transparent),radial-gradient(circle at 77px 9px,color-mix(in srgb,var(--l4) 55%,transparent),transparent 9px);background-size:88px 14px}"
+    + "@keyframes xtw{from{opacity:.55}to{opacity:1}}"
+    // Snow (gold sparkles in Miami): stays at the top of the panel while it scrolls, behind the content.
+    + "#ID .xsnow{position:sticky;top:-20px;height:0;margin:0 -14px;z-index:-1;pointer-events:none}"
+    + "#ID .xsnow i{position:absolute;top:-8px;border-radius:50%;background:var(--flake);opacity:.4;animation:xfall linear infinite}"
+    + "@keyframes xfall{to{transform:translate(18px,var(--xh,600px))}}"
+    + "#ID.xmas .tabs button.on{background:repeating-linear-gradient(-45deg,var(--cane) 0 7px,var(--cane2) 7px 14px);box-shadow:inset 0 -2px 0 var(--gold)}"
+    + "#ID.xmas button.go{background:linear-gradient(180deg,var(--cane2),var(--cane));border-color:var(--gold)}"
+    + "#ID.xmas .stat{border:1px solid rgba(255,210,90,.18);box-shadow:inset 0 4px 0 -1px var(--flake),inset 0 6px 6px -4px rgba(255,255,255,.5)}#ID.xmas .stat b{color:var(--gold)}"
+    + "#ID.xmas .acct{border-color:rgba(255,210,90,.4)}#ID.xmas .ver{color:var(--gold);opacity:.85}#ID button.xoff{opacity:.45}"
+    + "#ID .xhat{position:relative;display:inline-block}#ID .xhat em{position:absolute;left:3px;top:-8px;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:12px solid #d3202f;transform:rotate(22deg);transform-origin:50% 100%}"
+    + "#ID .xhat em:before{content:'';position:absolute;left:-7px;top:10px;width:14px;height:4px;border-radius:3px;background:#fff}#ID .xhat em:after{content:'';position:absolute;left:-2px;top:-3px;width:5px;height:5px;border-radius:50%;background:#fff}"
+    + "#ID .xgift{display:flex;gap:10px;align-items:center;margin:8px 0;padding:8px 10px;border-radius:8px;font-size:12px;background:linear-gradient(90deg,rgba(255,70,80,.2),rgba(255,210,90,.1));border:1px dashed var(--gold)}"
+    + "#ID .xgift .xg{font-size:22px}#ID .xgift b{color:var(--gold)}#ID .xgift span{color:var(--muted)}#ID .xgift .grow{min-width:0}#ID .xgift button{align-self:flex-start;border:0;padding:0 2px;font-size:13px;color:var(--muted)}"
+    + "@media (prefers-reduced-motion:reduce){#ID.xmas::before,#ID.xmas::after{animation:none}#ID .xsnow{display:none}}";
+
+  // ----- Christmas look: Dec 1 to Jan 6, on its own every year. -----
+  function xmasOn() { var d = new Date(); return d.getMonth() === 11 || d.getMonth() === 0 && d.getDate() <= 6; }
+  // Snowflakes are made again on every redraw: the negative delay picks each one up where it was, so the snow doesn't jump.
+  function xmasSnowHtml(s) {
+    if (!xmasOn() || s.xmasSnow === false) { return ""; }
+    var now = Date.now() / 1000, h = "<div class='xsnow' aria-hidden='true'>";
+    for (var i = 0; i < 18; i++) {
+      var dur = 7 + (i * 37 % 60) / 10, sz = 2 + i * 7 % 3;
+      h += "<i style='left:" + (i * 53 % 97) + "%;width:" + sz + "px;height:" + sz + "px;animation-duration:" + dur + "s;animation-delay:-" + ((now + i * 1.7) % dur).toFixed(2) + "s'></i>";
+    }
+    return h + "</div>";
+  }
+  function xmasCardHtml(s) {
+    if (!xmasOn()) { return ""; }
+    var d = new Date(), day = d.toDateString();
+    if (s.xmasCard === day) { return ""; }
+    var m = d.getMonth(), n = d.getDate(), t, sub;
+    if (m === 11 && n < 24) { t = (24 - n) + (24 - n === 1 ? " day" : " days") + " to Christmas"; sub = "The whole family wishes you happy holidays. Stay safe out there."; }
+    else if (m === 11 && n === 24) { t = "It's Christmas Eve 🎄"; sub = "Merry Christmas from the whole family."; }
+    else if (m === 11 && n <= 26) { t = "Merry Christmas! 🎄"; sub = "Merry Christmas from the whole family."; }
+    else if (m === 11) { t = (32 - n) + (32 - n === 1 ? " day" : " days") + " to the new year"; sub = "Thanks for a great year with the family. See you in " + (d.getFullYear() + 1) + "."; }
+    else { t = "Happy New Year " + d.getFullYear() + "! 🎆"; sub = "Here's to a strong year for the family."; }
+    return "<div class='xgift'><span class='xg'>🎁</span><div class='grow'><b>" + t + "</b><br><span>" + sub + "</span></div>"
+      + "<button type='button' data-xcard title='Hide for today'>&times;</button></div>";
+  }
 
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]; }); }
   function apClass(v) { return v >= FULL ? "full" : v >= FULL / 2 ? "mid" : v > 0 ? "low" : "zero"; }
@@ -5783,7 +5835,7 @@ function reporter() {
     loadSpecIcons();
     var s = load(), html = "<style>" + css.replace(/#ID/g, "#" + ID) + "</style>";
     var close = "<button type='button' class='icon' data-close title='Close'>&times;</button>";
-    box.className = city() + (s.min ? " min" : "") + (MEMBER ? (alertNow(s) ? " redalert" : "") : fxClasses(s));
+    box.className = city() + (xmasOn() ? " xmas" : "") + (s.min ? " min" : "") + (MEMBER ? (alertNow(s) ? " redalert" : "") : fxClasses(s));
     fxStyle();
     var list = last ? members(last.fam) : [], full = list.filter(function (m) { return m.today >= FULL; }).length;
 
@@ -5793,9 +5845,10 @@ function reporter() {
       return;
     }
     if (MEMBER) { area = "personal"; }
-    html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>🎩 " + esc(last && last.fam.name || "Family") + " panel</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
+    html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + " panel</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
     }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + "</span>" : "") + "<span class='grow'></span>"
+      + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
     if (showVol) {
@@ -5803,6 +5856,7 @@ function reporter() {
       html += "<div class='volrow'><span>Game sound</span><input type='range' min='0' max='100' step='1' value='" + volume + "' data-volslider>"
         + "<b class='vv'>" + (volume ? volume + "%" : "Off") + "</b></div>";
     }
+    html = html.replace("</style>", "</style>" + xmasSnowHtml(s));
     html += alertHtml(s) + missionBarHtml();
     if (MEMBER || area === "personal") {
       html += "<div class='tabs'>" + (MEMBER ? [["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["damage", "💥 Damage"]]
@@ -5811,9 +5865,9 @@ function reporter() {
       }).join("") + "</div>";
       var pt = personalTab;
       box.innerHTML = html + (MEMBER
-        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : missionHtml() + policeHtml())
-        : (pt === "duels" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() : missionHtml() + policeHtml()))
-        + "<div class='ver'>" + (MEMBER ? "Family panel" : "Activity") + " v" + VERSION + "</div>";
+        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : xmasCardHtml(s) + missionHtml() + policeHtml())
+        : (pt === "duels" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() : xmasCardHtml(s) + missionHtml() + policeHtml()))
+        + "<div class='ver'>" + (xmasOn() ? (city() === "miami" ? "🌴" : "🎄") + " Merry Christmas from " + esc(last && last.fam.name || "the family") + " · " : "") + (MEMBER ? "Family panel" : "Activity") + " v" + VERSION + "</div>";
       place(); tipTitles();
       return;
     }
@@ -6303,6 +6357,7 @@ function reporter() {
   function wouldDock() { return !pos && window.innerWidth - window.innerHeight * STAGE_VH >= DOCK_MIN; }
   function place() {
     if (!box) { setDock(0); return; }
+    if (box.classList.contains("xmas")) { box.style.setProperty("--xh", box.clientHeight + 20 + "px"); } // how far the snow falls
     var W = window.innerWidth, free = W - window.innerHeight * STAGE_VH, min = box.classList.contains("min");
     // A spot saved at the right edge (older versions also saved one on a plain click) counts as docked.
     if (pos && !posChecked && !min && !drag) {
@@ -6397,6 +6452,8 @@ function reporter() {
     if (t.hasAttribute("data-close")) { closed = true; if (box) { box.remove(); box = null; } setDock(0); tipX = -1; showTip(); return; }
     if (t.hasAttribute("data-min")) { s.min = !s.min; save(s); redraw(); return; }
     if (t.hasAttribute("data-polshare")) { var on = t.getAttribute("data-polshare") === "on"; policeShareSet(null, function (x) { x.off = !on; if (on) { x.sentAt = 0; x.tryAt = 0; } }); redraw(); return; }
+    if (t.hasAttribute("data-xsnow")) { s.xmasSnow = s.xmasSnow === false; save(s); redraw(); return; }
+    if (t.hasAttribute("data-xcard")) { s.xmasCard = new Date().toDateString(); save(s); redraw(); return; }
     if (t.hasAttribute("data-vol")) { showVol = !showVol; redraw(); return; }
     if (t.hasAttribute("data-mqmode")) { setMqMode(t.getAttribute("data-mqmode")); redraw(); return; }
     if (t.hasAttribute("data-ptab")) { personalTab = t.getAttribute("data-ptab"); redraw(); return; }
