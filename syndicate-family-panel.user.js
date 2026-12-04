@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.58.0
+// @version      2.59.0
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.58.0";
+  var VERSION = "2.59.0";
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -29,7 +29,7 @@ function reporter() {
   var GRACE = 5 * 60 * 1000; // numbers fetched in the first minutes after the reset may not have rolled over yet
 
   var ACCT = null, ACCT_NAME = "";
-  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1 };
+  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1, policeOpen: 1 };
   function perAcct(k) { return (!SHARED[k]); }
   function readKey(k) { try { var v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
   function writeKey(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -622,6 +622,11 @@ function reporter() {
     + "#ID .xhat em:before{content:'';position:absolute;left:-7px;top:10px;width:14px;height:4px;border-radius:3px;background:#fff}#ID .xhat em:after{content:'';position:absolute;left:-2px;top:-3px;width:5px;height:5px;border-radius:50%;background:#fff}"
     + "#ID .xgift{display:flex;gap:10px;align-items:center;margin:8px 0;padding:8px 10px;border-radius:8px;font-size:12px;background:linear-gradient(90deg,rgba(255,70,80,.2),rgba(255,210,90,.1));border:1px dashed var(--gold)}"
     + "#ID .xgift .xg{font-size:22px}#ID .xgift b{color:var(--gold)}#ID .xgift span{color:var(--muted)}#ID .xgift .grow{min-width:0}#ID .xgift button{align-self:flex-start;border:0;padding:0 2px;font-size:13px;color:var(--muted)}"
+    + "#ID .pcards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0 6px}#ID .pcard{min-width:0;background:var(--soft);border-radius:8px;padding:6px 8px;font-size:10.5px;color:var(--muted);line-height:1.35}"
+    + "#ID .pcard .pl{display:block;color:var(--fg);font-weight:600;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}#ID .pcard .pr{white-space:nowrap}"
+    + "#ID .pcard .pr b{font:normal 17px/1.15 Impact,'Arial Narrow',sans-serif;letter-spacing:.02em;color:var(--accent);margin-right:3px}#ID .pcard .pr.sw b{color:var(--up)}#ID .pcard .pr.none b{color:var(--muted);opacity:.7}"
+    + "#ID .pcard.all{box-shadow:inset 0 0 0 1px var(--accent)}#ID .pcard .pn{display:block;margin-top:2px;font-size:10px}#ID .mqhead button.pmore{padding:2px 8px;font-size:10px;letter-spacing:0;text-transform:none}"
+    + "#ID.xmas .pcard{border:1px solid rgba(255,210,90,.18);box-shadow:inset 0 4px 0 -1px var(--flake),inset 0 6px 6px -4px rgba(255,255,255,.5)}#ID.xmas .pcard.all{border-color:var(--accent)}"
     + "@media (prefers-reduced-motion:reduce){#ID.xmas::before,#ID.xmas::after{animation:none}#ID .xsnow{display:none}}";
 
   // ----- Christmas look: Dec 1 to Jan 6, on its own every year. -----
@@ -1054,19 +1059,35 @@ function reporter() {
       }).catch(function () {}).then(function () { policeBusy = false; });
     }
   }
+  // Police odds as small cards: one per kind of fight plus all fights, police and SWAT as a percentage of fights.
+  // The full lists (with the likely ranges) only show when opened (s.policeOpen, the same for both sections).
+  function pctText(hits, n) { if (!n) { return "–"; } var p = hits / n * 100; return (p && p < 10 ? p.toFixed(1) : Math.round(p)) + "%"; }
+  function policeCardsHtml(rows) {
+    return "<div class='pcards'>" + rows.map(function (r) {
+      return "<div class='pcard" + (r.all ? " all" : "") + "' title='" + esc(r.label) + ": police " + r.p + " and SWAT " + r.w + " in " + r.n + " fights'><span class='pl'>" + esc(r.short || r.label) + "</span>"
+        + "<div class='pr" + (r.p ? "" : " none") + "'><b>" + pctText(r.p, r.n) + "</b>police</div><div class='pr sw" + (r.w ? "" : " none") + "'><b>" + pctText(r.w, r.n) + "</b>SWAT</div>"
+        + "<span class='pn'>" + r.n + " fight" + (r.n === 1 ? "" : "s") + "</span></div>";
+    }).join("") + "</div>";
+  }
+  function policeMoreBtn(s) { return "<button type='button' class='pmore' data-polopen>" + (s.policeOpen ? "Hide lists ▴" : "Show lists ▾") + "</button>"; }
   function policeFamHtml(s) {
     var sh = s.policeShare || {}, t = sh.fam, h = "";
     if (t && t.accounts && t.k) {
-      var rows = [["gangwar", "Gang war (wins)"], ["duel", "Duels"], ["mission", "Missions"]], all = [0, 0, 0];
-      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span></div>"
-        + "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>";
+      var rows = [["gangwar", "Gang war (wins)", "Gang war"], ["duel", "Duels"], ["mission", "Missions"]], all = [0, 0, 0], cards = [], list = "";
+      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + policeMoreBtn(s) + "</div>";
       rows.forEach(function (o) {
         var r = t.k[o[0]]; if (!Array.isArray(r) || !r[0]) { return; }
         for (var i = 0; i < 3; i++) { all[i] += +r[i] || 0; }
-        h += "<tr><td>" + o[1] + "</td><td>" + (+r[0]) + "</td><td>" + oddsText(+r[1], +r[0]) + "</td><td>" + oddsText(+r[2], +r[0]) + "</td></tr>";
+        cards.push({ label: o[1], short: o[2], n: +r[0], p: +r[1], w: +r[2] });
+        list += "<tr><td>" + o[1] + "</td><td>" + (+r[0]) + "</td><td>" + oddsText(+r[1], +r[0]) + "</td><td>" + oddsText(+r[2], +r[0]) + "</td></tr>";
       });
-      h += "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + all[0] + "</td><td>" + oddsText(all[1], all[0]) + "</td><td>" + oddsText(all[2], all[0]) + "</td></tr></tbody></table>"
-        + "<div class='mqnote'><b>Mission XP boost</b>: " + oddsText(+t.xp || 0, all[0]) + " fights</div>";
+      cards.push({ label: "All fights", n: all[0], p: all[1], w: all[2], all: true });
+      h += policeCardsHtml(cards);
+      if (s.policeOpen) {
+        h += "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>" + list
+          + "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + all[0] + "</td><td>" + oddsText(all[1], all[0]) + "</td><td>" + oddsText(all[2], all[0]) + "</td></tr></tbody></table>";
+      }
+      h += "<div class='mqnote'><b>Mission XP boost</b>: " + (s.policeOpen ? oddsText(+t.xp || 0, all[0]) + " fights" : pctText(+t.xp || 0, all[0]) + " of fights") + "</div>";
     }
     return h + "<div class='mqnote'>" + (sh.off ? "You're not sharing your police numbers with the family. <button type='button' class='inv' data-polshare='on'>Share</button>"
       : "Your police numbers go to the family total once a day (only the counts, no names). <button type='button' class='inv' data-polshare='off'>Stop sharing</button>") + "</div>";
@@ -1089,7 +1110,8 @@ function reporter() {
     var c = pd.checks.filter(function (x) { return x.k !== "gangwar" || x.w === true; });
     var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
     if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights (gang war: wins only). Nothing to show yet.</div>" + policeFamHtml(s); }
-    h += "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>";
+    h = h.replace("</span></div>", "</span>" + policeMoreBtn(s) + "</div>");
+    var list = "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>", cards = [];
     var rows = {}, order = ["gangwar", "duel", "mission", "survival", "wanted"];
     c.forEach(function (x) {
       var key = x.k === "other" ? "mission" : x.k;
@@ -1098,10 +1120,17 @@ function reporter() {
     });
     order.concat(Object.keys(rows).filter(function (k) { return order.indexOf(k) < 0; })).forEach(function (k) {
       var r = rows[k]; if (!r) { return; }
-      h += "<tr><td>" + esc(r.label) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
+      if (k === "gangwar" || k === "duel" || k === "mission") { cards.push({ label: r.label, short: k === "gangwar" ? "Gang war" : r.label, n: r.n, p: r.p, w: r.w }); }
+      list += "<tr><td>" + esc(r.label) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
     });
-    h += "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + n + "</td><td>" + oddsText(pol, n) + "</td><td>" + oddsText(swat, n) + "</td></tr>";
-    h += "</tbody></table>";
+    list += "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + n + "</td><td>" + oddsText(pol, n) + "</td><td>" + oddsText(swat, n) + "</td></tr></tbody></table>";
+    cards.push({ label: "All fights", n: n, p: pol, w: swat, all: true });
+    h += policeCardsHtml(cards);
+    if (!s.policeOpen) {
+      var xpHits = (pd.fights || []).filter(function (f) { return f.won && f.fx === "mission_xp" && f.v > 0; }).length;
+      return h + "<div class='mqnote'><b>Mission XP boost</b>: " + pctText(xpHits, n) + " of fights · counting since " + shortDay(pd.since) + "</div>" + policeFamHtml(s);
+    }
+    h += list;
     // What the police fights gave.
     var fights = pd.fights || [];
     if (fights.length) {
@@ -2037,6 +2066,7 @@ function reporter() {
     if (t.hasAttribute("data-close")) { closed = true; if (box) { box.remove(); box = null; } setDock(0); tipX = -1; showTip(); return; }
     if (t.hasAttribute("data-min")) { s.min = !s.min; save(s); redraw(); return; }
     if (t.hasAttribute("data-polshare")) { var on = t.getAttribute("data-polshare") === "on"; policeShareSet(null, function (x) { x.off = !on; if (on) { x.sentAt = 0; x.tryAt = 0; } }); redraw(); return; }
+    if (t.hasAttribute("data-polopen")) { s.policeOpen = !s.policeOpen; save(s); redraw(); return; }
     if (t.hasAttribute("data-xsnow")) { s.xmasSnow = s.xmasSnow === false; save(s); redraw(); return; }
     if (t.hasAttribute("data-xcard")) { s.xmasCard = new Date().toDateString(); save(s); redraw(); return; }
     if (t.hasAttribute("data-vol")) { showVol = !showVol; redraw(); return; }
