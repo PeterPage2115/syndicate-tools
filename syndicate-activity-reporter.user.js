@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.2
+// @version      2.62.3
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.2";
+  var VERSION = "2.62.3";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.3": [
+      "Family Panel channel: posts come from the family characters, with their picture, like the family chat."
+    ],
     "2.62.2": [
       "Family Panel channel: the newest member change note now posts even when the version you're on has no note of its own, so the 2.62.0 note goes out now."
     ],
@@ -1412,14 +1415,14 @@ function reporter() {
     });
   }
   // Posts come from the game's characters, with their picture (avatars/ on the repo's GitHub Pages). A post under one of the
-  // plain bot names gets a character for its channel: family chat, war alerts or leadership chat. The leaderboard keeps its own name.
+  // plain bot names gets a character for its channel: family chat (and the Family Panel channel), war alerts or leadership chat. The leaderboard keeps its own name.
   var FACES = { "Old Man": "old_man", "Cookie": "cookie", "Agatha": "agatha", "Sean": "sean", "Vincenzo": "vincenzo", "Velvet Kiss": "velvet_kiss",
     "Dwayne": "dwayne", "José": "jose", "Isabel": "isabel", "Carlos": "carlos", "Little Joe": "little_joe", "Mihn": "mihn", "Amaya": "amaya",
     "Akuma": "akuma", "Mr. Woo": "mr_woo", "Katara": "katara" };
   var FACE_URL = "https://albidzn.github.io/syndicate-tools/avatars/";
   function face(payload, url) {
     var name = payload.username, s = load();
-    var pool = FACES[name] ? "" : name === "Syndicate Wars" ? "asWar" : url === s.lvHook ? "asFamily" : name === "Syndicate Activity" ? "asLead" : "";
+    var pool = FACES[name] ? "" : name === "Syndicate Wars" ? "asWar" : url === s.lvHook || url === s.panelHook || name === "Syndicate Family Panel" ? "asFamily" : name === "Syndicate Activity" ? "asLead" : "";
     if (pool) { name = say(pool); }
     if (!FACES[name]) { return payload; }
     var out = Object.assign({}, payload, { username: name, avatar_url: FACE_URL + FACES[name] + ".png" }), sign = PERSONA[name] && PERSONA[name].sign;
