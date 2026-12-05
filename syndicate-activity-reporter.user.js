@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.61.0
+// @version      2.62.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,16 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.61.0";
+  var VERSION = "2.62.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.0": [
+      "Family Panel: a ⚔️ Duels tab (scan around your rank, win % and honor per fight, damage, stat advice) in place of Damage.",
+      "Family Panel: Counselors see their rank in the panel and get a 🏴 War tab with our wars, the target scan, gear checks and Attack now.",
+      "Police odds: an on/off switch for your own odds and for the family odds, on by default.",
+      "Christmas version of the intro (until 6 January), the usual one comes back after.",
+      "New Discord setting, Family Panel channel: member panel change notes post there with the @family role and a picture."
+    ],
     "2.61.0": [
       "Gained today: gold from achievements (honor ranks, duels won, missions and the rest) now has its own row, 🏆 Achievements, instead of landing on what you did just before."
     ],
@@ -406,7 +413,7 @@ function reporter() {
   // The first account seen after the update takes over what was saved before (s.acctSplit marks that done).
   // Until the game says who is logged in, per-account fields read as empty and aren't written.
   var ACCT = null, ACCT_NAME = "";
-  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1, policeOpen: 1 };
+  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1, policeOpen: 1, policeHide: 1 };
   var PERSONAL = { police: 1, cityTimers: 1, fightCheck: 1, duelScan: 1, gangScan: 1, duelLog: 1, duelKeys: 1, duelSeenIds: 1, duelDefended: 1, duelAttacks: 1, duelAdvice: 1, policeShare: 1 };
   function perAcct(k) { return MEMBER ? !SHARED[k] : !!PERSONAL[k]; }
   function readKey(k) { try { var v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
@@ -2328,7 +2335,7 @@ function reporter() {
   var BAR = "/game/godfather", DUELS = "/game/duel", GANGWAR = "/game/gangwar", startPath = location.pathname.replace(/\/+$/, "");
   var area = startPath === BAR || startPath === DUELS ? "personal" : "family", personalTab = startPath === DUELS ? "duels" : "missions";
   if (startPath === GANGWAR) { area = "personal"; personalTab = "gang"; }
-  if (MEMBER) { area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } }
+  if (MEMBER) { area = "personal"; if (personalTab === "damage") { personalTab = "duels"; } }
 
   // Level and gold when a day ended, from its history: the first ones seen after it, not changed later. was = what to use otherwise.
   function atDayEnd(s, day, id, was) {
@@ -3904,6 +3911,10 @@ function reporter() {
   // In the war planner, "Attack now" on a family that can be attacked sends the same "declare" command as the Family tab's Attack
   // button, once, after a confirmation. Only Godfathers and Counselors can declare. Nothing is ever declared by itself.
   var attackBusy = false, attackNote = "";
+  // The member's own family rank (soldier, capo, counselor, godfather), "" when the game hasn't said.
+  function myRank() { var p = last && last.fam && last.fam.private; return p && RANKS[p.rank] ? p.rank : ""; }
+  // Counselors (and the Godfather) get the war planner in the Family Panel too.
+  function warTabOk() { var r = myRank(); return r === "counselor" || r === "godfather"; }
   function canDeclare(p) { return !!p && (!p.rank || p.rank === "godfather" || p.rank === "counselor"); }
   function attackNow(id) {
     var s = load(), t = targets(s).filter(function (x) { return String(x.id) === String(id); })[0];
@@ -3930,6 +3941,29 @@ function reporter() {
     var x = String(a).split("."), y = String(b).split(".");
     for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (+x[i] || 0) - (+y[i] || 0); if (d) { return d; } }
     return 0;
+  }
+  // Family Panel change notes for the members' panel channel (s.panelHook), posted by the leader's panel once a new version runs:
+  // only versions that changed the member panel have a note here. img: a picture in the repo's notes folder.
+  var MEMBER_NOTES = {
+    "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
+      + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
+      + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" }
+  };
+  var NOTES_RAW = "https://raw.githubusercontent.com/albidzn/syndicate-tools/main/";
+  function announcePanelNotes() {
+    var s = load();
+    if (!s.panelHook || !last || s.panelVersion === VERSION || !canPost("panelnotes")) { return; }
+    var was = s.panelVersion; // the first time, only this version's note
+    var vers = Object.keys(MEMBER_NOTES).filter(function (v) { return (was ? verCmp(v, was) > 0 : v === VERSION) && verCmp(v, VERSION) <= 0; }).sort(verCmp);
+    s.panelVersion = VERSION; save(s);
+    if (!vers.length) { return; }
+    postFor("panelnotes", s.panelHook, {
+      username: "Syndicate Family Panel", content: s.warRole ? "<@&" + s.warRole + ">" : "", allowed_mentions: { parse: [], roles: s.warRole ? [s.warRole] : [] },
+      embeds: vers.slice(-9).map(function (v) {
+        var n = MEMBER_NOTES[v];
+        return { title: "🎩 Family Panel v" + v, description: n.text + "\n\n**Update:** Tampermonkey → Dashboard → *Check for updates*, then reload the game.", color: 0xff4b5c, image: n.img ? { url: NOTES_RAW + n.img } : undefined };
+      })
+    }, function () { var n = load(); if (was) { n.panelVersion = was; } else { delete n.panelVersion; } save(n); });
   }
   function announceVersion() {
     var s = load();
@@ -4087,7 +4121,7 @@ function reporter() {
     + "#ID.compact table{font-size:12px}#ID.compact td,#ID.compact th{padding:3px 4px}#ID.compact table.mem tr[data-mid] td:first-child,#ID.compact table.mem th:first-child{display:none}#ID.compact table.mem tr[data-mid] td:nth-child(6),#ID.compact table.mem th:nth-child(6){display:none}#ID.compact .stats.five .stat b{font-size:16px}#ID.compact .stats.five .stat{padding:5px 4px}#ID.compact .stat span{font-size:9.5px}#ID.compact .top .seg button{padding:4px 5px;font-size:10px}"
     + "#ID.min .top{flex-wrap:wrap}#ID .mc{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:var(--muted);cursor:help}#ID .mc b{color:var(--accent);font-weight:700}#ID .mc.warn,#ID .mc.warn b{color:#e8c46a}#ID .mc i{display:inline-flex;font-style:normal}#ID .mc svg{width:12px;height:12px}#ID .minbtn{display:inline-flex;gap:4px;margin-left:auto}"
     + "#ID .top .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-    + "#ID .acct{flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}"
+    + "#ID .acct{flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}#ID .acct small{font-size:10.5px;opacity:.85}"
     + "#ID .dc{display:inline-flex;color:#8f9bff;cursor:help}#ID .dc.no{color:var(--muted);opacity:.35}"
     + "#ID .tag{font-size:10px;line-height:1.5;padding:0 6px;border-radius:9px;white-space:nowrap;cursor:help}#ID .tag.good{background:rgba(107,177,51,.18);color:#93d36d}#ID .tag.mid{background:rgba(232,196,106,.16);color:#e8c46a}"
     + "#ID .tag.bad{background:rgba(255,138,138,.16);color:#ff8a8a}#ID .tag.new{background:rgba(77,178,255,.18);color:#7cc4ff}"
@@ -4134,6 +4168,9 @@ function reporter() {
     + "#ID .pcard .pr b{font:normal 17px/1.15 Impact,'Arial Narrow',sans-serif;letter-spacing:.02em;color:var(--accent);margin-right:3px}#ID .pcard .pr.sw b{color:var(--up)}#ID .pcard .pr.none b{color:var(--muted);opacity:.7}"
     + "#ID .pcard.all{box-shadow:inset 0 0 0 1px var(--accent)}#ID .pcard .pn{display:block;margin-top:2px;font-size:10px}#ID .mqhead button.pmore{padding:2px 8px;font-size:10px;letter-spacing:0;text-transform:none}"
     + "#ID.xmas .pcard{border:1px solid rgba(255,210,90,.18);box-shadow:inset 0 4px 0 -1px var(--flake),inset 0 6px 6px -4px rgba(255,255,255,.5)}#ID.xmas .pcard.all{border-color:var(--accent)}"
+    + "#ID button.swt{position:relative;flex:none;width:34px;height:19px;padding:0;border-radius:10px;border:1px solid var(--strong);background:var(--soft);cursor:pointer;transition:background .15s}"
+    + "#ID button.swt i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--muted);transition:left .15s,background .15s}"
+    + "#ID button.swt.on{background:var(--accent);border-color:var(--accent)}#ID button.swt.on i{left:17px;background:#fff}"
     + "@media (prefers-reduced-motion:reduce){#ID.xmas::before,#ID.xmas::after{animation:none}#ID .xsnow{display:none}}";
 
   // ----- Christmas look: Dec 1 to Jan 6, on its own every year. -----
@@ -4661,7 +4698,8 @@ function reporter() {
     var sh = s.policeShare || {}, t = sh.fam, h = "";
     if (t && t.accounts && t.k) {
       var rows = [["gangwar", "Gang war (wins)", "Gang war"], ["duel", "Duels"], ["mission", "Missions"], ["survival", "Survival"], ["wanted", "Wanted"]], all = [0, 0, 0], cards = [], list = "";
-      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + policeMoreBtn(s) + "</div>";
+      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + (policeHidden(s, "fam") ? "" : policeMoreBtn(s)) + policeSwitch(s, "fam") + "</div>";
+      if (policeHidden(s, "fam")) { return h + policeShareHtml(sh); }
       rows.forEach(function (o) {
         var r = Array.isArray(t.k[o[0]]) ? t.k[o[0]] : [0, 0, 0];
         for (var i = 0; i < 3; i++) { all[i] += +r[i] || 0; }
@@ -4676,8 +4714,17 @@ function reporter() {
       }
       h += "<div class='mqnote'><b>Mission XP boost</b>: " + (s.policeOpen ? oddsText(+t.xp || 0, all[0]) + " fights" : pctText(+t.xp || 0, all[0]) + " of fights") + "</div>";
     }
-    return h + "<div class='mqnote'>" + (sh.off ? "You're not sharing your police numbers with the family. <button type='button' class='inv' data-polshare='on'>Share</button>"
+    return h + policeShareHtml(sh);
+  }
+  function policeShareHtml(sh) {
+    return "<div class='mqnote'>" + (sh.off ? "You're not sharing your police numbers with the family. <button type='button' class='inv' data-polshare='on'>Share</button>"
       : "Your police numbers go to the family total once a day (only the counts, no names). <button type='button' class='inv' data-polshare='off'>Stop sharing</button>") + "</div>";
+  }
+  // Show / hide switch for each police odds section (yours: "me", the family's: "fam"). Both are shown unless switched off.
+  function policeHidden(s, k) { return !!(s.policeHide && s.policeHide[k]); }
+  function policeSwitch(s, k) {
+    var on = !policeHidden(s, k);
+    return "<button type='button' class='swt" + (on ? " on" : "") + "' data-polshow='" + k + "' role='switch' aria-checked='" + on + "' title='" + (on ? "Hide" : "Show") + " these odds'><i></i></button>";
   }
   // Odds as "1 in N", with a 95% range (Wilson) so a few lucky hits don't look like a sure thing.
   function oddsText(hits, n) {
@@ -4689,7 +4736,8 @@ function reporter() {
   }
   function policeHtml() {
     var s = load(), pd = s.police;
-    var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span></div>";
+    var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span>" + policeSwitch(s, "me") + "</div>";
+    if (policeHidden(s, "me")) { return h + policeFamHtml(s); }
     if (!pd || !pd.checks.length) {
       return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win (they never come after a lost one), and what they give. It starts counting with your next win; nothing to show yet.</div>" + policeFamHtml(s || {});
     }
@@ -4697,7 +4745,7 @@ function reporter() {
     var c = pd.checks.filter(function (x) { return x.w !== false && (x.k !== "gangwar" || x.w === true); });
     var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
     if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win. Nothing to show yet.</div>" + policeFamHtml(s); }
-    h = h.replace("</span></div>", "</span>" + policeMoreBtn(s) + "</div>");
+    h = h.replace("</span><button", "</span>" + policeMoreBtn(s) + "<button");
     var list = "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>", cards = [];
     var rows = {}, order = ["gangwar", "duel", "mission", "survival", "wanted"];
     c.forEach(function (x) {
@@ -5687,7 +5735,7 @@ function reporter() {
       + (cd ? (myRank ? " · " : "") + (cd > now ? "Free attack in <b>" + leftText(cd - now) + "</b>" : "Free attack <b>ready</b>") : "") + "</div>";
     if (running) { h += "<div class='st wait'>" + esc(duelState.step) + "</div>" + (duelState.total ? "<div class='bar' style='margin:6px 0'><i style='width:" + Math.round(duelState.done / duelState.total * 100) + "%'></i></div>" : ""); }
     if (duelState && duelState.error) { h += "<div class='st bad'>Couldn't scan: " + esc(duelState.error) + ".</div>"; }
-    if (!scan) { return h + (running ? "" : "<div class='mqnote'>Press Scan to rate the players around your rank. It loads them one by one, about a second each, and starts no fights.</div>") + damageHtml() + learnHtml(s); }
+    if (!scan) { return h + (running ? "" : "<div class='mqnote'>Press Scan to rate the players around your rank. It loads them one by one, about a second each, and starts no fights.</div>") + damageHtml() + (MEMBER ? "" : learnHtml(s)); }
     var cap = duelCap(me), used = {};
     scan.rows.forEach(function (r) { used[r.id] = attacksToday(s, r.id); });
     var count = function (min) { return scan.rows.filter(function (r) { return r.win >= min && (!min || used[r.id] < cap); }).length; }, capped = scan.rows.filter(function (r) { return used[r.id] >= cap; }).length;
@@ -5720,7 +5768,7 @@ function reporter() {
     }
     var age = Math.max(0, Math.round((now - scan.at) / 60000));
     if (capped && duelFilter) { h += "<div class='mqnote'>" + capped + " player" + (capped === 1 ? "" : "s") + " hidden: already attacked " + cap + " times today. See All.</div>"; }
-    return h + damageHtml() + adviceHtml(s) + learnHtml(s) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights, using your consumables. A real fight can still go either way." + fightCheckNote(s) + "</div>";
+    return h + damageHtml() + adviceHtml(s) + (MEMBER ? "" : learnHtml(s)) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights, using your consumables. A real fight can still go either way." + fightCheckNote(s) + "</div>";
   }
 
   // Away (vacation): s.away = {id: start of the last away game day}. Set per PC from the 🏖️ button; expired entries are ignored.
@@ -5952,9 +6000,9 @@ function reporter() {
       return;
     }
     if (MEMBER) { area = "personal"; }
-    html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + " panel</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
+    html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
-    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + "</span>" : "") + "<span class='grow'></span>"
+    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (MEMBER && myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
       + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
@@ -5966,13 +6014,14 @@ function reporter() {
     html = html.replace("</style>", "</style>" + xmasSnowHtml(s));
     html += alertHtml(s) + missionBarHtml();
     if (MEMBER || area === "personal") {
-      html += "<div class='tabs'>" + (MEMBER ? [["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["damage", "💥 Damage"]]
+      html += "<div class='tabs'>" + (MEMBER ? [["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["duels", "⚔️ Duels"]].concat(warTabOk() ? [["war", "🏴 War"]] : [])
         : [["missions", "🎯 Missions"], ["duels", "⚔️ Duels"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"]]).map(function (o) {
         return "<button type='button' data-ptab='" + o[0] + "'" + (personalTab === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
       }).join("") + "</div>";
       var pt = personalTab;
+      if (MEMBER && pt === "war" && !warTabOk()) { pt = "missions"; }
       box.innerHTML = html + (MEMBER
-        ? (pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : xmasCardHtml(s) + missionHtml() + policeHtml())
+        ? (pt === "war" ? (last ? attackStatus() + plannerHtml(s) : "<div class='st'>Open the Family tab in the game once so the panel knows the family.</div>") : pt === "duels" || pt === "damage" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : xmasCardHtml(s) + missionHtml() + policeHtml())
         : (pt === "duels" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? todayHtml() : xmasCardHtml(s) + missionHtml() + policeHtml()))
         + "<div class='ver'>" + (xmasOn() ? (city() === "miami" ? "🌴" : "🎄") + " Merry Christmas from " + esc(last && last.fam.name || "the family") + " · " : "") + (MEMBER ? "Family panel" : "Activity") + " v" + VERSION + "</div>";
       place(); tipTitles();
@@ -6072,6 +6121,7 @@ function reporter() {
           + (s.lvHook && last ? "<button type='button' data-awards>Send awards so far</button>" : "")
           + (s.lvHook ? "<button type='button' data-overtoggle title='A new family #1, someone passing 3 or more members at once, or a first time in the top 100, 50, 25, 10 or 3 of the whole game. Without pings, and besides a new #1 at most 3 a day.'>Honor rank posts: " + (s.overtakes === false ? "off" : "on") + "</button>" : ""))
         + (showLinks && last ? linkBlock(s) : "")
+        + hookBlock("panel", "Family Panel channel: the members' panel change notes, with a picture (pings the role below, if set)", s.panelHook, "")
         + hookBlock("war", "War alerts", s.warHook, "")
         + (s.warHook ? "<div style='margin-top:10px'><b>Role to ping</b> on new wars and reminders (leave empty for no ping)"
           + "<div style='font-size:11.5px;color:var(--muted)'>In Discord, type <b>\\@family</b> in any channel and send it. It shows as &lt;@&amp;123…&gt;; copy that and paste it here.</div>"
@@ -6319,7 +6369,7 @@ function reporter() {
     else if (scanning && scanning.error) { h += "<div class='st bad'>Scan failed: " + esc(scanning.error) + ".</div>"; }
     // Buttons above the list, so nothing needs scrolling down.
     h += "<div class='row'><button type='button' class='go' data-scan" + (scanning && scanning.running ? " disabled" : "") + ">" + (sc ? "Scan again" : "Scan targets") + "</button>"
-      + (sc && s.webhook ? "<button type='button' data-postplan>Post to leadership chat</button>" : "")
+      + (sc && s.webhook && !MEMBER ? "<button type='button' data-postplan>Post to leadership chat</button>" : "")
       + (sc ? "<span class='idle'>Scanned " + clock(sc.at) + (Date.now() - sc.at > 3600000 ? " (over an hour ago, scan again before deciding)" : "") + "</span>" : "") + "</div>";
     if (sc) {
       var v = planView(s), every = targets(s), all = every.filter(function (t) { return !t.locked; }), ready = all.filter(function (t) { return !t.busy; }).length, rows = plannerRows(s);
@@ -6559,6 +6609,7 @@ function reporter() {
     if (t.hasAttribute("data-close")) { closed = true; if (box) { box.remove(); box = null; } setDock(0); tipX = -1; showTip(); return; }
     if (t.hasAttribute("data-min")) { s.min = !s.min; save(s); redraw(); return; }
     if (t.hasAttribute("data-polshare")) { var on = t.getAttribute("data-polshare") === "on"; policeShareSet(null, function (x) { x.off = !on; if (on) { x.sentAt = 0; x.tryAt = 0; } }); redraw(); return; }
+    if (t.hasAttribute("data-polshow")) { var pk = t.getAttribute("data-polshow"); s.policeHide = s.policeHide || {}; s.policeHide[pk] = !s.policeHide[pk]; save(s); redraw(); return; }
     if (t.hasAttribute("data-polopen")) { s.policeOpen = !s.policeOpen; save(s); redraw(); return; }
     if (t.hasAttribute("data-xsnow")) { s.xmasSnow = s.xmasSnow === false; save(s); redraw(); return; }
     if (t.hasAttribute("data-xcard")) { s.xmasCard = new Date().toDateString(); save(s); redraw(); return; }
@@ -6566,16 +6617,26 @@ function reporter() {
     if (t.hasAttribute("data-mqmode")) { setMqMode(t.getAttribute("data-mqmode")); redraw(); return; }
     if (t.hasAttribute("data-ptab")) { personalTab = t.getAttribute("data-ptab"); redraw(); return; }
     if (t.hasAttribute("data-gangscan")) { runGangScan(); return; }
-    if (MEMBER) { return; } // the member edition has no other buttons
-    if (t.hasAttribute("data-area")) { area = t.getAttribute("data-area"); redraw(); return; }
-    if (t.hasAttribute("data-mfilter")) { memberFilter = t.getAttribute("data-mfilter"); redraw(); return; }
-    if (t.hasAttribute("data-buyboost")) { buyBoost(t.getAttribute("data-buyboost")); return; }
     if (t.hasAttribute("data-duelrange")) { duelRange = +t.getAttribute("data-duelrange"); redraw(); return; }
     if (t.hasAttribute("data-duelscan")) { runDuelScan(); return; }
     if (t.hasAttribute("data-duelfilter")) { duelFilter = +t.getAttribute("data-duelfilter"); redraw(); return; }
     if (t.hasAttribute("data-duelsort")) { duelSort = t.getAttribute("data-duelsort"); redraw(); return; }
-    if (t.hasAttribute("data-duellearn")) { runDuelLearn(); return; }
     if (t.hasAttribute("data-dueladvice")) { runDuelAdvice(); return; }
+    if (!MEMBER || warTabOk()) { // the war planner: the leader's panel, and Counselors in the Family Panel
+      if (t.hasAttribute("data-scan")) { runScan(); return; }
+      if (t.hasAttribute("data-attacknow")) { attackNow(t.getAttribute("data-attacknow")); return; }
+      if (t.hasAttribute("data-gear")) { var gk = t.getAttribute("data-gear").split("-"); runGear(gk[0], gk.slice(1).join("-")); return; }
+      if (t.hasAttribute("data-pshow") || t.hasAttribute("data-psort")) {
+        var pv = planView(s);
+        if (t.hasAttribute("data-pshow")) { pv.show = t.getAttribute("data-pshow"); } else { pv.sort = t.getAttribute("data-psort"); }
+        s.planView = pv; save(s); redraw(); return;
+      }
+    }
+    if (MEMBER) { return; } // the member edition has no other buttons
+    if (t.hasAttribute("data-area")) { area = t.getAttribute("data-area"); redraw(); return; }
+    if (t.hasAttribute("data-mfilter")) { memberFilter = t.getAttribute("data-mfilter"); redraw(); return; }
+    if (t.hasAttribute("data-buyboost")) { buyBoost(t.getAttribute("data-buyboost")); return; }
+    if (t.hasAttribute("data-duellearn")) { runDuelLearn(); return; }
     if (t.hasAttribute("data-away")) { setAway(t.getAttribute("data-away")); return; }
     if (t.hasAttribute("data-remind")) { sendRemind(); return; }
     if (t.hasAttribute("data-sort")) { s.sort = t.getAttribute("data-sort"); save(s); redraw(); return; }
@@ -6583,7 +6644,7 @@ function reporter() {
     if (t.hasAttribute("data-send")) { send(true); return; }
     // Settings buttons name which webhook they're for: "report" (s.webhook) or "war" (s.warHook).
     var kind = t.getAttribute("data-save") || t.getAttribute("data-test") || t.getAttribute("data-forget");
-    var field = kind === "war" ? "warHook" : kind === "board" ? "boardHook" : kind === "level" ? "lvHook" : "webhook";
+    var field = kind === "war" ? "warHook" : kind === "board" ? "boardHook" : kind === "level" ? "lvHook" : kind === "panel" ? "panelHook" : "webhook";
     if (t.hasAttribute("data-weekly")) { sendWeekly(true); return; }
     if (t.hasAttribute("data-awards")) { sendAwards(true); return; }
     if (t.hasAttribute("data-backup")) { downloadBackup(); return; }
@@ -6605,13 +6666,6 @@ function reporter() {
     if (t.hasAttribute("data-frsort")) { s.famRankSort = t.getAttribute("data-frsort"); save(s); redraw(); return; }
     if (t.hasAttribute("data-weakall")) { weakAll = !weakAll; redraw(); return; }
     if (t.hasAttribute("data-postranks")) { postRanks().then(function () { if (!fails.ranks) { alert("Posted to the leadership chat."); } }); return; }
-    if (t.hasAttribute("data-attacknow")) { attackNow(t.getAttribute("data-attacknow")); return; }
-    if (t.hasAttribute("data-gear")) { var gk = t.getAttribute("data-gear").split("-"); runGear(gk[0], gk.slice(1).join("-")); return; }
-    if (t.hasAttribute("data-pshow") || t.hasAttribute("data-psort")) {
-      var pv = planView(s);
-      if (t.hasAttribute("data-pshow")) { pv.show = t.getAttribute("data-pshow"); } else { pv.sort = t.getAttribute("data-psort"); }
-      s.planView = pv; save(s); redraw(); return;
-    }
     if (t.hasAttribute("data-rinv")) { var ri = recruitFilter(s); ri.inv = t.getAttribute("data-rinv"); s.recruitFilter = ri; save(s); redraw(); return; }
     if (t.hasAttribute("data-rsort")) { var rs = recruitFilter(s); rs.sort = t.getAttribute("data-rsort"); s.recruitFilter = rs; save(s); redraw(); return; }
     if (t.hasAttribute("data-introtoggle")) { s.intro = s.intro === false; save(s); redraw(); return; }
@@ -6644,7 +6698,6 @@ function reporter() {
     if (t.hasAttribute("data-dmsgreset")) { delete s.dcMsg; save(s); redraw(); return; }
     if (t.hasAttribute("data-copyall")) { copyText(recruitList(s).map(function (p) { return p.name; }).join("\n")); alert("Copied " + recruitList(s).length + " names, one per line."); return; }
     if (t.hasAttribute("data-postrecruits")) { postRecruits().then(function () { if (!fails.recruits) { alert("Posted to the leadership chat."); } }); return; }
-    if (t.hasAttribute("data-scan")) { runScan(); return; }
     if (t.hasAttribute("data-postplan")) {
       postPlanner().then(function () { if (!fails.planner) { alert("Posted to the leadership chat."); } });
       return;
@@ -6680,6 +6733,7 @@ function reporter() {
       sendNow(s[field], kind === "war"
         ? { username: "Syndicate Wars", content: "✅ War alerts connected. New wars, reminders and results will be posted in this channel." }
         : kind === "board" ? { username: "Syndicate Leaderboard", content: "✅ Leaderboard connected. It will appear in this channel and update itself." }
+        : kind === "panel" ? { username: "Syndicate Family Panel", content: "✅ Family Panel channel connected. When the members' panel gets an update, its change notes are posted here with the family role and a picture." }
         : kind === "level" ? { username: "Syndicate Activity", content: "✅ Family chat connected. Level milestones (10, 20, 30, …), +3 levels in a day, 500 / 1,000 activity days and donations of 500+ gold will be celebrated here." }
         : { username: "Syndicate Activity", content: "✅ Activity reporter connected. The daily family activity report will be posted in this channel." })
         .then(function () { alert("Test message sent. Check your Discord channel."); }, function (e) { alert("Couldn't send: " + (e && e.message || e)); });
@@ -7632,7 +7686,21 @@ function reporter() {
     + "@keyframes synbBar{from{transform:scaleX(0)}to{transform:none}}"
     + "@keyframes synbOut{from{opacity:1}to{opacity:0}}"
     + "@keyframes synbZoom{to{opacity:0;transform:scale(1.07)}}"
-    + "@keyframes synbFlash{0%{opacity:0;transform:scaleX(.1)}35%{opacity:1;transform:none}100%{opacity:0;transform:scaleY(.4)}}";
+    + "@keyframes synbFlash{0%{opacity:0;transform:scaleX(.1)}35%{opacity:1;transform:none}100%{opacity:0;transform:scaleY(.4)}}"
+    // Christmas season (xmasOn): the same animation dressed up, in red, green and gold, with snow, lights and a star. After Jan 6 the normal one is back.
+    + "#syn-intro.xmas{background:#06120c}"
+    + "#syn-intro.xmas .ibg{background:radial-gradient(circle at 50% 30%,rgba(224,58,62,.28),transparent 62%),radial-gradient(circle at 50% 95%,rgba(40,140,70,.3),transparent 60%)}"
+    + "#syn-intro.xmas .iring:nth-child(odd) svg{stroke:#59d97a}#syn-intro.xmas .r2 svg{stroke:#f2c14e}"
+    + "#syn-intro .xstar{inset:auto;left:50%;top:-4%;width:15%;height:15%;transform:translateX(-50%);color:#ffd75e;font-size:calc(var(--hs)*.14);line-height:1;text-align:center;filter:drop-shadow(0 0 10px #ffd75e);animation:synbStar 1.6s ease-in-out .9s infinite alternate both}"
+    + "@keyframes synbStar{from{opacity:.55;transform:translateX(-50%) scale(.9)}to{opacity:1;transform:translateX(-50%) scale(1.12)}}"
+    + "#syn-intro .xlit{position:absolute;left:14px;right:14px;top:4px;height:16px;display:flex;justify-content:space-between;pointer-events:none;background:linear-gradient(rgba(150,120,80,.5),rgba(150,120,80,.5)) 0 4px/100% 1px no-repeat}"
+    + "#syn-intro .xlit i{width:7px;height:10px;margin-top:5px;border-radius:50% 50% 45% 45%;color:#f2c14e;background:currentColor;box-shadow:0 0 9px 2px currentColor;animation:synbTw 1.2s ease-in-out infinite alternate}"
+    + "#syn-intro .xlit i:nth-child(4n+1){color:#ff4d4d;animation-delay:.3s}#syn-intro .xlit i:nth-child(4n+2){color:#59d97a;animation-delay:.6s}#syn-intro .xlit i:nth-child(4n+3){color:#6cc4ff;animation-delay:.9s}"
+    + "@keyframes synbTw{from{opacity:.35}to{opacity:1}}"
+    + "#syn-intro .xsn{position:absolute;inset:0;pointer-events:none;overflow:hidden}#syn-intro .xsn i{position:absolute;top:-10px;border-radius:50%;background:#fff;opacity:.7;animation:synbSnow linear infinite}"
+    + "@keyframes synbSnow{to{transform:translate(24px,110vh)}}"
+    + "#syn-intro.xmas .iwel{color:#ffd75e;text-shadow:0 0 10px rgba(255,215,94,.6)}#syn-intro.xmas .iname{text-shadow:0 0 16px #e03a3e}"
+    + "#syn-intro.xmas .itrack i{background:repeating-linear-gradient(-45deg,#d3202f 0 6px,#fff 6px 12px);box-shadow:0 0 8px #e03a3e}";
   var introDone = false, introStop = null;
   function introRing(cls, r, width, dash, extra) {
     return "<div class='iring " + cls + "'><svg viewBox='0 0 200 200'><circle cx='100' cy='100' r='" + r + "' stroke-width='" + width + "' pathLength='360' stroke-dasharray='" + dash + "' " + (extra || "") + "/></svg></div>";
@@ -7660,12 +7728,15 @@ function reporter() {
     if (!box || introStop) { return; }
     var el = document.createElement("div"), timers = [], loops = [], done = false, born = performance.now();
     el.id = "syn-intro";
+    var xm = xmasOn(), snow = "";
+    if (xm) { el.className = "xmas"; for (var si = 0; si < 40; si++) { snow += "<i style='left:" + (si * 37 % 100) + "%;width:" + (2 + si % 3) + "px;height:" + (2 + si % 3) + "px;animation-duration:" + (4 + si * 7 % 50 / 10) + "s;animation-delay:-" + (si * 13 % 40 / 10) + "s'></i>"; } }
     el.innerHTML = "<style>" + INTRO_CSS + "</style><div class='ibg'></div><div class='isweep'></div><i class='ic c1'></i><i class='ic c2'></i><i class='ic c3'></i><i class='ic c4'></i>"
-      + "<div class='ib'><div class='itop'><span>SYNDICATE OS v" + VERSION + "</span><span class='iclock'></span></div>"
+      + (xm ? "<div class='xsn'>" + snow + "</div><div class='xlit'>" + Array(15).join("<i></i>") + "</div>" : "")
+      + "<div class='ib'><div class='itop'><span>SYNDICATE OS v" + VERSION + (xm ? " · HOLIDAY EDITION" : "") + "</span><span class='iclock'></span></div>"
       + "<div class='ihud'><div class='iglow'></div><div class='iradar'></div>"
       + introRing("r1", 97, 4, "1 3.5", "opacity='.55'") + introRing("r2", 90, 1.5, "70 18 26 18 96 132") + introRing("r3", 82, 1, "3 5", "opacity='.7'") + introRing("r4", 75, 3, "48 132 48 132")
-      + "<img class='ilogo' alt='' src='" + INTRO_LOGO + "'><div class='iscan'></div></div>"
-      + "<div class='ifam'>The Syndicate</div><div class='iwho'><div class='iwel'>WELCOME BACK</div><div class='iname'></div><div class='irank'></div></div>"
+      + "<img class='ilogo' alt='' src='" + INTRO_LOGO + "'><div class='iscan'></div>" + (xm ? "<div class='xstar'>★</div>" : "") + "</div>"
+      + "<div class='ifam'>The Syndicate</div><div class='iwho'><div class='iwel'>" + (xm ? (new Date().getMonth() === 0 ? "HAPPY NEW YEAR" : "MERRY CHRISTMAS") : "WELCOME BACK") + "</div><div class='iname'></div><div class='irank'></div></div>"
       + "<div class='ilog'></div><div class='ibar'><div class='ist'><span class='ist1'>INITIALIZING</span><span class='ipct'>0%</span></div><div class='itrack'><i></i></div><div class='iskip'>CLICK TO SKIP</div></div></div><div class='iflash'></div>";
     var q = function (c) { return el.querySelector(c); }, later = function (ms, f) { timers.push(setTimeout(f, ms)); }, every = function (ms, f) { var t = setInterval(f, ms); loops.push(t); return t; };
     // Follows the panel, which can still change size while the game loads.
@@ -7718,7 +7789,7 @@ function reporter() {
     clock(); every(1000, clock);
     live(function (o) { (o.facts || []).forEach(function (f, i) { row([f[0], function () { return live(function (n) { return n.facts ? n.facts[i][1]() : null; }); }], 380 + i * 480); }); });
     every(50, function () { q(".ipct").textContent = Math.min(100, Math.round(((performance.now() - born) / 3900) * 100)) + "%"; });
-    later(1200, function () { q(".ist1").textContent = "LOADING FAMILY DATA"; });
+    later(1200, function () { q(".ist1").textContent = xm ? "WRAPPING THE PRESENTS" : "LOADING FAMILY DATA"; });
     // The name appears as soon as the game has told us who's playing.
     var asked = 0, nameTry = function () {
       asked++;
@@ -7736,7 +7807,7 @@ function reporter() {
       });
     };
     later(1950, nameTry);
-    later(3920, function () { q(".ist1").textContent = "ALL SYSTEMS ONLINE"; q(".ist1").style.color = "#fff"; });
+    later(3920, function () { q(".ist1").textContent = xm ? "HO HO HO · ALL SYSTEMS ONLINE" : "ALL SYSTEMS ONLINE"; q(".ist1").style.color = "#fff"; });
     later(4700, function () { finish(false); });
   }
   function maybeIntro() {
@@ -7757,6 +7828,7 @@ function reporter() {
     updateBoard();
     checkMilestones();
     announceVersion();
+    announcePanelNotes();
     checkActivity();
     checkLevelRush();
     checkStreaks();
@@ -7795,7 +7867,7 @@ function reporter() {
         if (path !== PAGE) { personalTab = path === DUELS ? "duels" : "missions"; }
       }
       if (path === GANGWAR) { area = "personal"; personalTab = "gang"; }
-      if (MEMBER) { area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } }
+      if (MEMBER) { area = "personal"; if (personalTab === "damage") { personalTab = "duels"; } }
     }
     var fresh = readFamily();
     // The game may drop the family data from its cache after leaving the tab; a refresh by keepFresh still lands on the query itself.
@@ -7813,7 +7885,8 @@ function reporter() {
     trackFamXp();
     rememberTimers();
     hookToday();
-    if (!MEMBER) { learnDuels(); fxTick(); }
+    learnDuels();
+    if (!MEMBER) { fxTick(); }
     checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     policeWatch();
     policeShareTick();

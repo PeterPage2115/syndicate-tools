@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.61.0
+// @version      2.62.0
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,8 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.61.0";
+  var VERSION = "2.62.0";
+  var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
   var PAGE = "/game/family";
@@ -29,7 +30,7 @@ function reporter() {
   var GRACE = 5 * 60 * 1000; // numbers fetched in the first minutes after the reset may not have rolled over yet
 
   var ACCT = null, ACCT_NAME = "";
-  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1, policeOpen: 1 };
+  var SHARED = { volume: 1, min: 1, pos: 1, fx: 1, fxVol: 1, acctSplit: 1, xmasSnow: 1, xmasCard: 1, policeOpen: 1, policeHide: 1 };
   function perAcct(k) { return (!SHARED[k]); }
   function readKey(k) { try { var v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
   function writeKey(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -256,7 +257,7 @@ function reporter() {
     if (changed) { save(s); }
   }
 
-  var DAY = 864e5, HIST_DAYS = 70;
+  var DAY = 864e5, HOUR = 3600000, HIST_DAYS = 70;
   function recordHistory() {
     var mid = dayStart(Date.now());
     if (!last || last.at < mid + GRACE) { return; }
@@ -322,8 +323,14 @@ function reporter() {
   function shortDay(t) { return new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }); }
 
 
+  function who(s, m, users) {
+    var uid = s.links && s.links[m.id];
+    if (uid && users.indexOf(uid) < 0) { users.push(uid); }
+    return uid ? "<@" + uid + "> (**" + md(m.name) + "**)" : "**" + md(m.name) + "**";
+  }
 
 
+  var fails = {};
 
 
   function fullStreak(s, id, upTo) {
@@ -382,13 +389,13 @@ function reporter() {
 
   var boardNext = 0;
 
-  var last = null, closed = false, showVol = false;
+  var last = null, note = "", closed = false, showVol = false;
   var box = null, lastKey = "", lastPath = location.pathname;
   // Personal (missions) or Family. Arriving on the Godfather bar opens Personal, arriving on the Family tab opens Family.
   var BAR = "/game/godfather", DUELS = "/game/duel", GANGWAR = "/game/gangwar", startPath = location.pathname.replace(/\/+$/, "");
   var area = startPath === BAR || startPath === DUELS ? "personal" : "family", personalTab = startPath === DUELS ? "duels" : "missions";
   if (startPath === GANGWAR) { area = "personal"; personalTab = "gang"; }
-   area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } 
+   area = "personal"; if (personalTab === "damage") { personalTab = "duels"; } 
 
 
   var REMIND = 15 * 60 * 1000;
@@ -400,6 +407,48 @@ function reporter() {
     return { attack: attack, foe: md(nameOf(attack ? w.defender : w.attacker)), t: Math.round(startOf(w) / 1000) };
   }
 
+  var WINDOW = 10, PAGE_SIZE = 8, SCAN_GAP = 700, LEARN_MIN = 10;
+  function summary(fam) {
+    var lv = (fam.members || []).map(function (m) { return +m.level || 0; }).sort(function (a, b) { return b - a; });
+    var sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+    return {
+      members: lv.length, avg: lv.length ? Math.round(sum(lv) / lv.length) : 0, top5: lv.length ? Math.round(sum(lv.slice(0, 5)) / Math.min(5, lv.length)) : 0,
+      strength: Math.round(sum(lv.map(function (l) { return l * l; })) / 100)
+    };
+  }
+  // Colour and word for a strength ratio, or for the learned win chance once there is one (c = percent or null).
+  function rating(ratio, c) {
+    if (c != null) { return c >= 65 ? ["🟢", "favorable"] : c >= 40 ? ["🟡", "close"] : ["🔴", "risky"]; }
+    return ratio >= 1.3 ? ["🟢", "favorable"] : ratio >= 0.8 ? ["🟡", "close"] : ["🔴", "risky"];
+  }
+  // Once LEARN_MIN of our wars are logged (strength ratio + result), fit a logistic curve to them and give a percentage.
+  function fitChance(log) {
+    var best = null;
+    for (var k = 0.5; k <= 4; k += 0.25) { // a gentle curve: a dozen wars can't prove certainty
+      for (var b = -1.5; b <= 1.5; b += 0.25) {
+        var ll = 0;
+        log.forEach(function (e) { var p = 1 / (1 + Math.exp(-(k * Math.log(e.r) + b))); p = Math.min(0.99, Math.max(0.01, p)); ll += Math.log(e.won ? p : 1 - p); });
+        if (!best || ll > best.ll) { best = { k: k, b: b, ll: ll }; }
+      }
+    }
+    return best;
+  }
+  // Until LEARN_MIN wars are logged, a rough guess from a standard curve (1.3× ≈ 63%, 2× ≈ 80%); after that, learned from our wars.
+  var GUESS_K = 2;
+  // The wars it learns from: ours on this server once LEARN_MIN are logged, until then the old server's too ("old-" ids, see newIds).
+  function warLessons(s) {
+    var log = s.warLog || [], fresh = log.filter(function (e) { return String(e.id).indexOf("old-") !== 0; });
+    return fresh.length >= LEARN_MIN ? fresh : log;
+  }
+  function learned(s) { return warLessons(s).length >= LEARN_MIN; }
+  function lessonsNote(s) {
+    var l = warLessons(s), old = l.filter(function (e) { return String(e.id).indexOf("old-") === 0; }).length;
+    return l.length + " of our wars" + (old ? " (" + (old === l.length ? "all" : old) + " on the old server; this server's own wars take over once " + LEARN_MIN + " are fought here, " + (l.length - old) + " so far)" : "");
+  }
+  function chance(s, ratio) {
+    var f = learned(s) ? fitChance(warLessons(s)) : { k: GUESS_K, b: 0 };
+    return Math.min(95, Math.max(5, Math.round(100 / (1 + Math.exp(-(f.k * Math.log(ratio) + f.b)))))); // never claim a sure thing
+  }
 
   // Loading other families and war replays goes through the game's own queries (the options factories exported by its
   // family-*.js module, found by their source), so the requests are exactly what the game sends when you click around.
@@ -426,7 +475,131 @@ function reporter() {
     }, Promise.resolve()).then(function () { famQueries = found; famQueriesLoading = null; return found; });
     return famQueriesLoading;
   }
+  function familyOptions() { return familyQueries().then(function (q) { return q.family; }); }
+  // A finished war's replay: {replay: {attackers, defenders, events, initialHealth, foughtAt}, winnerId, familyId, reward}.
+  function warDetail(id) {
+    return familyQueries().then(function (q) {
+      if (!q.war || !client) { throw new Error("open the Family tab once, then try again"); }
+      return client.fetchQuery(Object.assign({}, q.war(id), { staleTime: 0 }));
+    });
+  }
+  function gameFetch(params) {
+    return familyOptions().then(function (fo) {
+      if (!fo || !client) { throw new Error("open the Family tab once, then try again"); }
+      return client.fetchQuery(Object.assign({}, fo(params), { staleTime: 10 * 60 * 1000 }));
+    });
+  }
+  function familyById(id) { return gameFetch({ view: "home", familyId: id, search: "", page: 0 }).then(function (d) { return d && (d.family || d); }); }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
+  // Scan: the ranking pages around our rank (±10), then each family in that window, one request at a time.
+  // Saved as s.scan = {at, own, us, list: [{id, name, rank, level, honor, members, attacked, attacking, sum}]}.
+  var scanning = null;
+  function runScan() {
+    if (scanning && scanning.running || !last) { return; }
+    scanning = { running: true, step: "Loading the ranking…" }; redraw();
+    var ownId = last.fam.id, rows = [], own;
+    gameFetch({ view: "ranking", search: "", page: 0 }).then(function (first) {
+      own = first && first.ownFamilyRank;
+      if (!own) { throw new Error("the ranking didn't say where our family is"); }
+      var lo = Math.max(1, own - WINDOW), hi = own + WINDOW, pages = [];
+      for (var p = Math.floor((lo - 1) / PAGE_SIZE); p <= Math.floor((hi - 1) / PAGE_SIZE); p++) { pages.push(p); }
+      return pages.reduce(function (chain, p) {
+        return chain.then(function () { return p === 0 ? first : wait(SCAN_GAP).then(function () { return gameFetch({ view: "ranking", search: "", page: p }); }); })
+          .then(function (d) {
+            (d && d.families || []).forEach(function (f, j) {
+              var rank = f.rank || p * PAGE_SIZE + j + 1;
+              if (rank >= lo && rank <= hi && f.id !== ownId) { rows.push({ f: f, rank: rank }); }
+            });
+          });
+      }, Promise.resolve());
+    }).then(function () {
+      rows.sort(function (a, b) { return a.rank - b.rank; });
+      return rows.reduce(function (chain, r, i) {
+        return chain.then(function () {
+          scanning.step = "Checking " + (i + 1) + " of " + rows.length + ": " + r.f.name + "…"; redraw();
+          return wait(SCAN_GAP).then(function () { return familyById(r.f.id); }).then(function (fam) { r.page = fam || null; r.sum = fam ? summary(fam) : null; }, function () { r.sum = null; });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      // Current wars, best source first: the family page's scheduled wars, then the ranking's attack/defense lists.
+      // (The ranking's _count also counts past wars, so it's only a last resort.) Returns the other side's names.
+      var wars = function (r, side) {
+        var mine = side === "defenses" ? "defenderId" : "attackerId", other = side === "defenses" ? "attacker" : "defender";
+        if (r.page && Array.isArray(r.page.scheduledWars)) {
+          return r.page.scheduledWars.filter(function (w) { return w[mine] === r.f.id; }).map(function (w) { return nameOf(w[other]); });
+        }
+        if (Array.isArray(r.f[side])) { return r.f[side].map(function (x) { return nameOf(x[other]); }); }
+        return r.f._count && r.f._count[side] > 0 ? ["?"] : [];
+      };
+      // When a family under attack can be attacked again: once its battle has been fought, at the latest start of the wars
+      // against it (the game has no extra cooldown after a war). 0 when the start isn't known.
+      var freeAt = function (r) {
+        var list = r.page && Array.isArray(r.page.scheduledWars) ? r.page.scheduledWars.filter(function (w) { return w.defenderId === r.f.id; }) : Array.isArray(r.f.defenses) ? r.f.defenses : [];
+        return list.reduce(function (a, w) { return Math.max(a, startOf(w) || 0); }, 0);
+      };
+      var s = load();
+      s.scan = {
+        at: Date.now(), own: own, us: summary(last.fam),
+        list: rows.map(function (r) {
+          var by = wars(r, "defenses"), on = wars(r, "attacks");
+          return {
+            id: r.f.id, name: r.f.name, rank: r.rank, level: r.page && typeof r.page.level === "number" ? r.page.level : r.f.level, honor: r.f.honor,
+            members: r.f._count && r.f._count.members || r.sum && r.sum.members, attacked: by.length > 0, attackedBy: by, freeAt: by.length ? freeAt(r) : 0, attacking: on.length > 0, attackingOn: on, sum: r.sum,
+            // The game's own answer to "can we declare war on them?" (since 1 Dec 2026): the reason its Attack button is greyed
+            // out (we attacked them in the last 24 hours, nobody there can defend, …), "" when it isn't, null when unknown.
+            blocked: r.page && r.page.warDeclaration ? String(r.page.warDeclaration.blocked || "") : null
+          };
+        })
+      };
+      save(s); scanning = null;
+    }).catch(function (e) { scanning = { error: String(e && e.message || e) }; }).then(redraw);
+  }
+  function targets(s) {
+    var sc = s.scan;
+    if (!sc) { return []; }
+    var now = Date.now();
+    return sc.list.map(function (t) {
+      var cool = coolUntil(t.id);
+      t.ratio = t.sum && t.sum.strength ? sc.us.strength / t.sum.strength : null;
+      t.busy = t.attacked && !(t.freeAt && t.freeAt <= now);
+      t.cool = cool > now ? cool : 0;
+      var game = t.blocked && !t.attacked && !cool ? t.blocked : "";
+      t.locked = t.cool ? "we attacked them less than 24 hours ago, again " + inTime(t.cool) : /prepar/i.test(game) ? "" : game;
+      return t;
+    }).sort(function (a, b) { return (!!a.locked - !!b.locked) || (a.busy - b.busy) || ((b.ratio || 0) - (a.ratio || 0)); });
+  }
+  // Since 1 Dec 2026 a family can attack the same family only once every 24 hours (a cancelled war doesn't count).
+  // When that ends for family id, from our latest attack on them, or 0 when we haven't attacked them.
+  var REATTACK_HOURS = 24;
+  function coolUntil(id) {
+    if (!last || !last.fam) { return 0; }
+    return warsOf(last.fam).filter(function (w) { return w.attackerId === last.fam.id && String(w.defenderId) === String(id) && w.status !== "cancelled"; })
+      .reduce(function (a, w) { return Math.max(a, declaredAt(w) + REATTACK_HOURS * HOUR); }, 0);
+  }
+  function lockedHtml(list) {
+    var locked = list.filter(function (t) { return t.locked; });
+    if (!locked.length) { return ""; }
+    return "<div class='st'>🔒 Hidden, can't be attacked right now: " + locked.map(function (t) {
+      return "<b>#" + t.rank + " " + esc(t.name) + "</b> (" + esc(t.locked) + ")";
+    }).join(" · ") + "</div>";
+  }
+  function planView(s) {
+    var v = s.planView || {};
+    return { show: v.show === "ready" || v.show === "busy" ? v.show : "all", sort: v.sort === "win" || v.sort === "free" ? v.sort : "best" };
+  }
+  function plannerRows(s) {
+    var v = planView(s), freeKey = function (t) { return !t.busy ? 0 : t.freeAt || Infinity; };
+    var list = targets(s).filter(function (t) { return !t.locked && (v.show === "all" || (v.show === "ready") === !t.busy); });
+    if (v.sort === "win") { list.sort(function (a, b) { return (b.ratio || 0) - (a.ratio || 0); }); }
+    if (v.sort === "free") { list.sort(function (a, b) { return freeKey(a) - freeKey(b) || (b.ratio || 0) - (a.ratio || 0); }); }
+    return list;
+  }
+  // "in 3h 20m (21:40)"
+  function inTime(t) {
+    var m = Math.max(0, Math.round((t - Date.now()) / 60000));
+    return "in " + (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60) + "m (" + clock(t) + ")";
+  }
   // While war alerts are on, refresh the family data every few minutes even when the Family tab isn't open,
   // using the game's own request for it, so new wars are noticed anywhere in the game.
   var KEEP = 3 * 60 * 1000;
@@ -491,6 +664,7 @@ function reporter() {
 
   
 
+  var NO_ANSWER = /Failed to fetch|dynamically imported|NetworkError|Load failed|importing a module|no answer from the game/i;
   function gameIndex() { return performance.getEntriesByType("resource").map(function (e) { return e.name; }).filter(function (n) { return /\/assets\/index-[\w-]+\.js/.test(n); })[0] || ""; }
   // Since the game's reset update (Nov 27) most of its shared code is in the main index file and the rest in named chunk files
   // ("mail-…js"). These find a request or a piece of code wherever it is. Files are fetched and imported the way the game does.
@@ -510,23 +684,129 @@ function reporter() {
     while ((m = re.exec(t))) { if (out.indexOf(m[1]) < 0) { out.push(m[1]); } }
     return out;
   }
+  // The first game file whose source matches re: the chunks named in names first, then the index, then (with all) every other chunk.
+  function findGameFile(re, names, all) {
+    var idx = gameIndex(), dir = gameDir();
+    if (!idx) { return Promise.reject(new Error("the game's files weren't found, reload the game and try again")); }
+    return gameText(idx).then(function (t) {
+      var first = [];
+      (names || []).forEach(function (n) { gameChunks(t, n).forEach(function (f) { if (first.indexOf(f) < 0) { first.push(f); } }); });
+      var rest = (t.match(/[\w-]+-[\w-]+\.js/g) || []).filter(function (n, i, a) { return a.indexOf(n) === i && !/^index-/.test(n) && first.indexOf(n) < 0; });
+      var look = function (list, i, keep) {
+        if (i >= list.length) { return Promise.resolve(null); }
+        return Promise.all(list.slice(i, i + 10).map(function (n) {
+          var u = dir + n, got = keep ? gameText(u) : fetch(u).then(function (r) { return r.ok ? r.text() : ""; });
+          return got.then(function (src) { return re.test(src) ? { url: u, src: src } : null; }, function () { return null; });
+        })).then(function (hits) { return hits.filter(Boolean)[0] || look(list, i + 10, keep); });
+      };
+      return look(first, 0, true).then(function (hit) { return hit || (re.test(t) ? { url: idx, src: t } : all ? look(rest, 0, false) : null); });
+    });
+  }
+  // Where a name used in a game file comes from: {file, name} when it's imported, null when the file defines it itself.
+  function importOf(src, local) {
+    var re = /import\{([^}]*)\}from"\.\/([\w.-]+\.js)"/g, m;
+    while ((m = re.exec(src))) {
+      var parts = m[1].split(",");
+      for (var i = 0; i < parts.length; i++) { var x = parts[i].trim().split(" as "); if ((x[1] || x[0]) === local) { return { file: m[2], name: x[0] }; } }
+    }
+    return null;
+  }
+  // The function a game file uses under the name local: the imported one, or a server request built the way the file builds it
+  // (name=make({method}).handler(rpc(`id`)), with the game's own make and rpc helpers).
+  function boundFn(src, local) {
+    var dir = gameDir(), imp = importOf(src, local);
+    if (imp) { return gameModule(dir + imp.file).then(function (m) { if (typeof m[imp.name] !== "function") { throw new Error("not found"); } return m[imp.name]; }); }
+    var def = new RegExp("(?:^|[^\\w$])" + local.replace(/\$/g, "\\$") + "=([\\w$]+)\\(\\{method:`(GET|POST)`\\}\\)\\.handler\\(([\\w$]+)\\(`([0-9a-f]{64})`\\)\\)").exec(src);
+    if (!def) { return Promise.reject(new Error("not found")); }
+    var mk = importOf(src, def[1]), rp = importOf(src, def[3]);
+    var helpers = mk && rp ? Promise.all([gameModule(dir + mk.file), gameModule(dir + rp.file)]).then(function (g) { return { make: g[0][mk.name], rpc: g[1][rp.name] }; }) : serverHelpers();
+    return helpers.then(function (h) {
+      if (typeof h.make !== "function" || typeof h.rpc !== "function") { throw new Error("not found"); }
+      return h.make({ method: def[2] }).handler(h.rpc(def[4]));
+    });
+  }
+  // The game's request helpers when a file defines them itself: the index's exports, found by their source.
+  function serverHelpers() {
+    return gameModule(gameIndex()).then(function (mod) {
+      var h = { make: null, rpc: null };
+      Object.keys(mod).forEach(function (k) {
+        var f = mod[k], src = typeof f === "function" ? String(f) : "";
+        if (src.indexOf("/_serverFn/") >= 0 && src.length < 600) { h.rpc = h.rpc || f; } else if (src.indexOf("inputValidator") >= 0 && src.length < 3000) { h.make = h.make || f; }
+      });
+      return h;
+    });
+  }
+  // A lookup that failed: "no answer" errors pass through (tried again later), anything else becomes msg.
+  function lookupFailed(msg) { return function (e) { if (NO_ANSWER.test(String(e && e.message || e))) { throw e; } throw new Error(msg); }; }
 
   var gap = null;
 
   var SPECS = { bully: "Bully", rogue: "Rogue", tactician: "Tactician" };
+  var rankingFn = null;
+  function playerRanking() {
+    if (rankingFn) { return Promise.resolve(rankingFn); }
+    var re = /([\w$]+)=[\w$]+\(\{method:`GET`\}\)\.handler\([\w$]+\(`[0-9a-f]{64}`\)\),[\w$]+=\(([\w$]+)=\{\}\)=>[\w$]+\(\2,\(\)=>/;
+    return findGameFile(re, ["ranking"], false).then(function (hit) {
+      if (!hit) { throw new Error("not found"); }
+      return boundFn(hit.src, re.exec(hit.src)[1]);
+    }).then(function (fn) { rankingFn = fn; return fn; }, lookupFailed("the player ranking request wasn't found (the game may have changed)"));
+  }
+  var inviteFn = null;
+  function familyCommand() {
+    if (inviteFn) { return Promise.resolve(inviteFn); }
+    return findGameFile(/action:`invite`/, ["_id"], false).then(function (hit) {
+      var local = hit && (hit.src.match(/mutationFn:[\w$]+=>([\w$]+)\(\{data:[\w$]+\}\)/) || [])[1];
+      if (!local) { throw new Error("not found"); }
+      return boundFn(hit.src, local);
+    }).then(function (fn) { inviteFn = fn; return fn; }, lookupFailed("the game's invite request wasn't found (the game may have changed)"));
+  }
+  function refreshFamily() {
+    var q = last && last.query;
+    if (q && typeof q.fetch === "function" && q.options && q.options.queryFn) { q.fetch().catch(function () {}); }
+  }
   function isMe(m) { var me = duelMe(); return !!me && String(me.id) === String(m.id); }
 
 
 
 
 
+  var RANKS = { soldier: "Soldier", capo: "Capo", counselor: "Counselor", godfather: "Godfather" };
 
   var BOOSTS = { xp: "XP", cash: "Cash" };
 
   function boostEnd(p, k) { return p[k + "BoostUntil"] ? new Date(p[k + "BoostUntil"]).getTime() : 0; }
 
 
+  var WAR_WAIT_HOURS = 12, WAR_PREP_HOURS = 10;
+  function declaredAt(w) { return +new Date(w.declaredAt || w.createdAt || 0) || startOf(w) - WAR_PREP_HOURS * HOUR; }
+  function joinTime(s, m) { return m.joinedAt || s.joinSeen && s.joinSeen[m.id] || 0; }
+  function couldFight(s, m, at) {
+    if (m.backAt && at >= m.goneAt && at < m.backAt + WAR_WAIT_HOURS * HOUR) { return false; } // away, or back too recently
+    var j = joinTime(s, m); return !j || j + WAR_WAIT_HOURS * HOUR <= at; // unknown join time: counted
+  }
 
+  var attackBusy = false, attackNote = "";
+  // The member's own family rank (soldier, capo, counselor, godfather), "" when the game hasn't said.
+  function myRank() { var p = last && last.fam && last.fam.private; return p && RANKS[p.rank] ? p.rank : ""; }
+  function warTabOk() { var r = myRank(); return r === "counselor" || r === "godfather"; }
+  function canDeclare(p) { return !!p && (!p.rank || p.rank === "godfather" || p.rank === "counselor"); }
+  function attackNow(id) {
+    var s = load(), t = targets(s).filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!t || attackBusy || !last) { return; }
+    var c = t.ratio ? chance(s, t.ratio) : null, famId = last.fam.id;
+    if (!confirm("Declare war on " + t.name + " now?" + (c != null ? "\n\nWin chance ~" + c + "%." : ""))) { return; }
+    attackBusy = true; attackNote = ""; redraw();
+    familyCommand().then(function (fn) {
+      return fn({ data: { requestId: crypto.randomUUID(), command: { action: "declare", familyId: famId, opponentId: t.id } } });
+    }).then(function () {
+      attackNote = "✅ War declared on " + t.name + " at " + clock(Date.now()) + ". Register for it on the Family tab.";
+      refreshFamily();
+    }, function (e) { attackNote = "⚠️ Couldn't declare war on " + t.name + ". The game said: " + (e && e.message || e); })
+      .then(function () { attackBusy = false; redraw(); });
+  }
+  function attackStatus() {
+    return attackNote ? "<div class='st " + (/^✅/.test(attackNote) ? "ok" : "bad") + "'>" + esc(attackNote) + "</div>" : "";
+  }
 
 
 
@@ -580,7 +860,7 @@ function reporter() {
     + "#ID.compact table{font-size:12px}#ID.compact td,#ID.compact th{padding:3px 4px}#ID.compact table.mem tr[data-mid] td:first-child,#ID.compact table.mem th:first-child{display:none}#ID.compact table.mem tr[data-mid] td:nth-child(6),#ID.compact table.mem th:nth-child(6){display:none}#ID.compact .stats.five .stat b{font-size:16px}#ID.compact .stats.five .stat{padding:5px 4px}#ID.compact .stat span{font-size:9.5px}#ID.compact .top .seg button{padding:4px 5px;font-size:10px}"
     + "#ID.min .top{flex-wrap:wrap}#ID .mc{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:var(--muted);cursor:help}#ID .mc b{color:var(--accent);font-weight:700}#ID .mc.warn,#ID .mc.warn b{color:#e8c46a}#ID .mc i{display:inline-flex;font-style:normal}#ID .mc svg{width:12px;height:12px}#ID .minbtn{display:inline-flex;gap:4px;margin-left:auto}"
     + "#ID .top .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-    + "#ID .acct{flex:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}"
+    + "#ID .acct{flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}#ID .acct small{font-size:10.5px;opacity:.85}"
     + "#ID .dc{display:inline-flex;color:#8f9bff;cursor:help}#ID .dc.no{color:var(--muted);opacity:.35}"
     + "#ID .tag{font-size:10px;line-height:1.5;padding:0 6px;border-radius:9px;white-space:nowrap;cursor:help}#ID .tag.good{background:rgba(107,177,51,.18);color:#93d36d}#ID .tag.mid{background:rgba(232,196,106,.16);color:#e8c46a}"
     + "#ID .tag.bad{background:rgba(255,138,138,.16);color:#ff8a8a}#ID .tag.new{background:rgba(77,178,255,.18);color:#7cc4ff}"
@@ -627,6 +907,9 @@ function reporter() {
     + "#ID .pcard .pr b{font:normal 17px/1.15 Impact,'Arial Narrow',sans-serif;letter-spacing:.02em;color:var(--accent);margin-right:3px}#ID .pcard .pr.sw b{color:var(--up)}#ID .pcard .pr.none b{color:var(--muted);opacity:.7}"
     + "#ID .pcard.all{box-shadow:inset 0 0 0 1px var(--accent)}#ID .pcard .pn{display:block;margin-top:2px;font-size:10px}#ID .mqhead button.pmore{padding:2px 8px;font-size:10px;letter-spacing:0;text-transform:none}"
     + "#ID.xmas .pcard{border:1px solid rgba(255,210,90,.18);box-shadow:inset 0 4px 0 -1px var(--flake),inset 0 6px 6px -4px rgba(255,255,255,.5)}#ID.xmas .pcard.all{border-color:var(--accent)}"
+    + "#ID button.swt{position:relative;flex:none;width:34px;height:19px;padding:0;border-radius:10px;border:1px solid var(--strong);background:var(--soft);cursor:pointer;transition:background .15s}"
+    + "#ID button.swt i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--muted);transition:left .15s,background .15s}"
+    + "#ID button.swt.on{background:var(--accent);border-color:var(--accent)}#ID button.swt.on i{left:17px;background:#fff}"
     + "@media (prefers-reduced-motion:reduce){#ID.xmas::before,#ID.xmas::after{animation:none}#ID .xsnow{display:none}}";
 
   // ----- Christmas look: Dec 1 to Jan 6, on its own every year. -----
@@ -1108,7 +1391,8 @@ function reporter() {
     var sh = s.policeShare || {}, t = sh.fam, h = "";
     if (t && t.accounts && t.k) {
       var rows = [["gangwar", "Gang war (wins)", "Gang war"], ["duel", "Duels"], ["mission", "Missions"], ["survival", "Survival"], ["wanted", "Wanted"]], all = [0, 0, 0], cards = [], list = "";
-      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + policeMoreBtn(s) + "</div>";
+      h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + (policeHidden(s, "fam") ? "" : policeMoreBtn(s)) + policeSwitch(s, "fam") + "</div>";
+      if (policeHidden(s, "fam")) { return h + policeShareHtml(sh); }
       rows.forEach(function (o) {
         var r = Array.isArray(t.k[o[0]]) ? t.k[o[0]] : [0, 0, 0];
         for (var i = 0; i < 3; i++) { all[i] += +r[i] || 0; }
@@ -1123,8 +1407,17 @@ function reporter() {
       }
       h += "<div class='mqnote'><b>Mission XP boost</b>: " + (s.policeOpen ? oddsText(+t.xp || 0, all[0]) + " fights" : pctText(+t.xp || 0, all[0]) + " of fights") + "</div>";
     }
-    return h + "<div class='mqnote'>" + (sh.off ? "You're not sharing your police numbers with the family. <button type='button' class='inv' data-polshare='on'>Share</button>"
+    return h + policeShareHtml(sh);
+  }
+  function policeShareHtml(sh) {
+    return "<div class='mqnote'>" + (sh.off ? "You're not sharing your police numbers with the family. <button type='button' class='inv' data-polshare='on'>Share</button>"
       : "Your police numbers go to the family total once a day (only the counts, no names). <button type='button' class='inv' data-polshare='off'>Stop sharing</button>") + "</div>";
+  }
+  // Show / hide switch for each police odds section (yours: "me", the family's: "fam"). Both are shown unless switched off.
+  function policeHidden(s, k) { return !!(s.policeHide && s.policeHide[k]); }
+  function policeSwitch(s, k) {
+    var on = !policeHidden(s, k);
+    return "<button type='button' class='swt" + (on ? " on" : "") + "' data-polshow='" + k + "' role='switch' aria-checked='" + on + "' title='" + (on ? "Hide" : "Show") + " these odds'><i></i></button>";
   }
   // Odds as "1 in N", with a 95% range (Wilson) so a few lucky hits don't look like a sure thing.
   function oddsText(hits, n) {
@@ -1136,7 +1429,8 @@ function reporter() {
   }
   function policeHtml() {
     var s = load(), pd = s.police;
-    var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span></div>";
+    var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span>" + policeSwitch(s, "me") + "</div>";
+    if (policeHidden(s, "me")) { return h + policeFamHtml(s); }
     if (!pd || !pd.checks.length) {
       return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win (they never come after a lost one), and what they give. It starts counting with your next win; nothing to show yet.</div>" + policeFamHtml(s || {});
     }
@@ -1144,7 +1438,7 @@ function reporter() {
     var c = pd.checks.filter(function (x) { return x.w !== false && (x.k !== "gangwar" || x.w === true); });
     var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
     if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win. Nothing to show yet.</div>" + policeFamHtml(s); }
-    h = h.replace("</span></div>", "</span>" + policeMoreBtn(s) + "</div>");
+    h = h.replace("</span><button", "</span>" + policeMoreBtn(s) + "<button");
     var list = "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>", cards = [];
     var rows = {}, order = ["gangwar", "duel", "mission", "survival", "wanted"];
     c.forEach(function (x) {
@@ -1181,7 +1475,7 @@ function reporter() {
   // Walks the player ranking around your place, loads each opponent the way the game's own compare screen does, and plays many
   // simulated fights with the game's fight rules (fightEngine) to get a win chance. Only reads: a fight is only ever started by you, in the game.
   // The real fight's dice are the server's, so this is a chance, not a prediction. Last scan: s.duelScan = {at, myRank, rows}.
-  var DUEL_SIMS = 200, duelKit = null;
+  var DUEL_SIMS = 200, DUEL_RANGES = [25, 50, 100], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
   // The game's fight rules. Since the game update of Nov 2026 the game works fights out on its server, so these are a copy of its own
   // fight code (as it was on Nov 6, with the class balance patch of Dec 2: Bully dodge 9.1% → 7%, and a vest's damage reduction now
   // multiplies with the class's own instead of adding to it) and its dice. Your stats, items and weapon still come from the game's current files (dep), and
@@ -1519,7 +1813,220 @@ function reporter() {
     });
     return h + "</tbody></table><div class='mqnote'>" + (d.rows.some(function (r) { return r.vs; }) ? "Next to each class: its damage reduction, then your weapon's bonus against it. " : "") + "With your current gear, against a player at your level with no toughness or armor. Toughness lowers your crit chance, armor lowers your damage, and players above your level take less. Items thrown during a fight aren't counted.</div>";
   }
+  function runDuelScan() {
+    if (duelState && duelState.running) { return; }
+    if (!client) { findClient(); }
+    var me = duelMe();
+    if (!me) { duelState = { error: "Your fighter hasn't loaded yet. Open a game page and try again." }; redraw(); return; }
+    var myRank = me.ranking && +me.ranking.position || 0;
+    if (!myRank) { duelState = { error: "Your place in the ranking isn't known yet. Open the game's ranking once and try again." }; redraw(); return; }
+    duelState = { running: true, step: "Loading the game's duel code…" }; redraw();
+    var foeKeys = "", myHonor = +me.honor || 0, range = duelRange, first = Math.max(1, myRank - range), lastWanted = myRank + Math.ceil(range / 2), found = [], seen = {}, own = {};
+    if (last) { members(last.fam).forEach(function (m) { own[m.id] = true; }); }
+    duelTools().then(function (kit) {
+      return playerRanking().then(function (fn) {
+        var start = first, pages = 0;
+        function list() {
+          if (start > lastWanted || pages >= 20) { return Promise.resolve(); }
+          pages++;
+          return (pages > 1 ? wait(SCAN_GAP) : Promise.resolve()).then(function () { return fn({ data: { start: start } }); }).then(function (d) {
+            var players = d && d.players || [];
+            players.forEach(function (x) {
+              var rank = +x.rank || 0;
+              if (x.id === me.id) { myHonor = +x.honor || myHonor; }
+              // Your own family isn't a target.
+              if (rank < first || rank > lastWanted || seen[x.id] || x.id === me.id || own[String(x.id)]) { return; }
+              seen[x.id] = true;
+              found.push({ id: x.id, name: x.name, rank: rank, level: +x.level || 0, spec: x.spec || "", honor: +x.honor || 0, family: x.family && (x.family.name || x.family) || "" });
+            });
+            var lastRank = d && d.batchLast || players.reduce(function (a, x) { return Math.max(a, x.rank || 0); }, 0);
+            if (!players.length || lastRank < start) { return; }
+            start = lastRank + 1;
+            return list();
+          });
+        }
+        return list();
+      }).then(function () {
+        found.sort(function (a, b) { return a.rank - b.rank; });
+        var rows = [], fails = 0;
+        function next(i) {
+          if (i >= found.length || fails >= DUEL_FAIL_MAX) { return Promise.resolve(); }
+          duelState = { running: true, step: "Checking " + (i + 1) + " of " + found.length + ": " + found[i].name, done: i, total: found.length }; redraw();
+          return (i ? wait(SCAN_GAP) : Promise.resolve()).then(function () { return client.fetchQuery(kit.opponent({ data: { id: found[i].id } })); }).then(function (foe) {
+            if (!foe) { fails++; return; }
+            fails = 0;
+            var row = found[i]; row.win = duelWinChance(kit, me, foe); rows.push(row); duelFoes[row.id] = foe; foeKeys = Object.keys(foe).sort().join(",");
+          }, function () { fails++; }).then(function () { return next(i + 1); });
+        }
+        return next(0).then(function () {
+          if (!rows.length && found.length) { throw new Error("no opponent could be loaded"); }
+          var s = load();
+          s.duelKeys = s.duelKeys || {}; s.duelKeys.opponent = foeKeys;
+          s.duelScan = { at: Date.now(), myRank: myRank, myHonor: myHonor, rows: rows, partial: rows.length < found.length };
+          save(s);
+          duelState = null;
+        });
+      });
+    }).catch(function (e) { duelState = { error: String(e && e.message || e) }; }).then(redraw);
+  }
+  // Honor isn't in the game's files, the server decides it, so it's learned from real fights: your own attacks as they happen, and
+  // every attack on you from the mail. Each fight record has both players and both rewards, so what an attacker won or lost counts
+  // whoever the attacker was. Fight records don't carry honor at the time, so aHonor and dHonor are their honor when read, and only
+  // fights read within a day count for the formula. Found in 121 real fights (2026-11-03): the winner gets W and the loser loses 0.8 W, in
+  // both directions, with W = k × loser's honor × (loser's honor ÷ winner's)^p, k 0.058, p 1.07. It predicted a known win of 20-30k
+  // it wasn't fitted on (26k beating 96k: 22.7k), and is usually within 1.5×, sometimes 2.4×: same-pair wins vary, for reasons not found.
+  // With enough fresh fights k and p are refitted from them.
+  // s.duelLog = [{id, gain, ratio, won, at}], newest 300 (entries from before 2.12 have no "won" and are wins).
+  // s.duelDefended = {won, lost, honor}: attacks on you and your honor change from them, counted once per fight.
+  var HONOR_KEEP = 500, HONOR_K = 0.058, HONOR_P = 1.07, HONOR_LOSER = 0.8, HONOR_REFIT = 20, duelSeen = {}, duelSort = "rank", learnState = null;
+  function duelSeenInLog(s, id) { return (s.duelSeenIds || []).indexOf(id) >= 0 || (s.duelLog || []).some(function (l) { return l.id === id; }); }
+  // Adds one fight record to s (the caller saves). honors: where honor comes from when the record itself doesn't carry it.
+  function learnFight(s, d, attackerHonor, defenderHonor, meId) {
+    var c = d.characters, a = d.rewards.attacker || {}, gain = +a.honor || 0;
+    s.duelSeenIds = (s.duelSeenIds || []).concat([d.id]).slice(-1000);
+    if (c.defender.id === meId) {
+      var dd = s.duelDefended = s.duelDefended || { won: 0, lost: 0, honor: 0 };
+      if (d.won) { dd.lost++; } else { dd.won++; }
+      dd.honor += +(d.rewards.defender || {}).honor || 0;
+    }
+    // Which fields a fight record has, to tell what honor can be worked out from.
+    var keys = s.duelKeys = s.duelKeys || {}, note = function (k, o) { keys[k] = Object.keys(o || {}).sort().join(","); };
+    note("duel", d); note("attackerReward", a); note("defenderReward", d.rewards.defender); note("attacker", c.attacker); note("defender", c.defender);
+    if (!attackerHonor || !defenderHonor || d.won && gain <= 0) { return; }
+    s.duelLog = (s.duelLog || []).concat([{ id: d.id, gain: gain, ratio: defenderHonor / attackerHonor, won: !!d.won, at: Date.now(), when: d.createdAt ? +new Date(d.createdAt) : 0,
+      aid: c.attacker.id, did: c.defender.id, axp: +c.attacker.xp || 0, dxp: +c.defender.xp || 0, aspec: c.attacker.spec, dspec: c.defender.spec, dgain: +(d.rewards.defender || {}).honor || 0, aHonor: attackerHonor, dHonor: defenderHonor }]).slice(-HONOR_KEEP);
+  }
+  // Each player can be attacked 3 times a day, 4 with an active Spy. The game's files have no count, the server just refuses, and no list of
+  // your own attacks exists, so they're counted here as each fight appears: s.duelAttacks = [{id, did, when}], kept 3 days.
+  // Assumes the day turns over at the game's 00:00 UTC reset. Attacks made before this version, or from another browser, aren't known.
+  var DUEL_CAP = 3, DUEL_KEEP = 3 * 864e5;
+  function countOwnAttack(d) {
+    var s = load(), list = s.duelAttacks || [], now = Date.now();
+    if (list.some(function (a) { return a.id === d.id; })) { return; }
+    s.duelAttacks = list.filter(function (a) { return now - a.when <= DUEL_KEEP; }).concat([{ id: d.id, did: d.characters.defender.id, when: d.createdAt ? +new Date(d.createdAt) : now }]);
+    save(s);
+  }
+  function duelCap(me) {
+    var spy = me && (me.gang || []).some(function (g) { return g && g.id === "spy" && new Date(g.endsAt).getTime() > Date.now(); });
+    return DUEL_CAP + (spy ? 1 : 0);
+  }
+  function attacksToday(s, id) {
+    var mid = dayStart(Date.now());
+    return (s.duelAttacks || []).filter(function (a) { return String(a.did) === String(id) && a.when >= mid; }).length;
+  }
+  function learnDuels() {
+    var me = client && duelMe();
+    if (!me) { return; }
+    client.getQueryCache().findAll({ queryKey: ["getDuelFn"] }).forEach(function (q) {
+      var d = q.state && q.state.data, c = d && d.characters;
+      if (!d || duelSeen[d.id] || !c || !c.attacker || !c.defender || !d.rewards || !d.rewards.attacker) { return; }
+      duelSeen[d.id] = true;
+      if (c.attacker.id === me.id) { countOwnAttack(d); }
+      if (c.attacker.id !== me.id || learnState && learnState.running) { return; } // attacks on you come in through the mail scan, with their honor looked up
+      var s = load(), scan = s.duelScan, row = scan && scan.rows.filter(function (r) { return r.id === c.defender.id; })[0];
+      if (duelSeenInLog(s, d.id)) { return; }
+      learnFight(s, d, +c.attacker.honor || +me.honor || scan && scan.myHonor || 0, +c.defender.honor || row && row.honor || 0, me.id);
+      save(s);
+    });
+  }
+  function honorModel(s) {
+    var pts = [];
+    (s.duelLog || []).forEach(function (l) {
+      if (!l.when || !l.aHonor || !l.dHonor || l.at - l.when > DAY) { return; }
+      var w = l.won ? l.gain : l.dgain, loser = l.won ? l.dHonor : l.aHonor, winner = l.won ? l.aHonor : l.dHonor;
+      if (w > 0) { pts.push({ x: Math.log(loser / winner), y: Math.log(w / loser) }); }
+    });
+    var base = { k: HONOR_K, p: HONOR_P, n: 0 };
+    if (pts.length < HONOR_REFIT) { return base; }
+    var mx = pts.reduce(function (a, q) { return a + q.x; }, 0) / pts.length, my = pts.reduce(function (a, q) { return a + q.y; }, 0) / pts.length;
+    var xx = pts.reduce(function (a, q) { return a + (q.x - mx) * (q.x - mx); }, 0), xy = pts.reduce(function (a, q) { return a + (q.x - mx) * (q.y - my); }, 0), xs = pts.map(function (q) { return q.x; });
+    if (Math.max.apply(null, xs) - Math.min.apply(null, xs) < 0.3 || !xx) { return base; }
+    var slope = Math.max(0.5, Math.min(2, xy / xx));
+    return { k: Math.exp(my - slope * mx), p: slope, n: pts.length };
+  }
+  // What the winner gets when `winner` beats `loser`.
+  function honorWin(model, winner, loser) { return model.k * loser * Math.pow(loser / winner, model.p); }
+  function honorEstimate(model, row, myHonor) { return row.honor && myHonor ? Math.max(1, Math.round(honorWin(model, myHonor, row.honor))) : 0; }
+  // What a lost attack costs against this player: the same rule the other way round, and the loser loses 80%.
+  function honorLoss(model, row, myHonor) { return row.honor && myHonor ? Math.max(1, Math.round(honorWin(model, row.honor, myHonor) * HONOR_LOSER)) : 0; }
+  function honorShort(v) { return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : String(v); }
 
+  // Where to put stat points: plays your fights against players of your class from the last scan, with each stat raised by the same
+  // amount in turn. The fights share their dice, so the differences come from the stat and not from luck. Base stats only: gear is in the
+  // fights, but not in the "You / Others" comparison. s.duelAdvice = {at, spec, peers, points, base, rows: [{key, mine, others, gain}]}.
+  var ADVICE_STATS = [["attack", "Attack power"], ["endurance", "Endurance"], ["luck", "Luck"], ["toughness", "Toughness"]], ADVICE_PEERS = 20, ADVICE_MIN = 5, ADVICE_SIMS = 300, ADVICE_SAME = 0.5;
+  var duelFoes = {}, adviceState = null;
+  function runDuelAdvice() {
+    if (adviceState && adviceState.running) { return; }
+    if (!client) { findClient(); }
+    var me = duelMe(), scan = load().duelScan;
+    if (!me) { adviceState = { error: "Your fighter hasn't loaded yet" }; redraw(); return; }
+    var peers = (scan ? scan.rows : []).filter(function (r) { return r.spec === me.spec; }).sort(function (a, b) { return Math.abs(a.rank - scan.myRank) - Math.abs(b.rank - scan.myRank); }).slice(0, ADVICE_PEERS);
+    if (peers.length < ADVICE_MIN) { adviceState = { error: "Only " + peers.length + " players of your class in the last scan. Scan a wider range first" }; redraw(); return; }
+    adviceState = { running: true, step: "Loading players of your class…" }; redraw();
+    duelTools().then(function (kit) {
+      var foes = [];
+      function load1(i) {
+        if (i >= peers.length) { return Promise.resolve(); }
+        var known = duelFoes[peers[i].id];
+        if (known) { foes.push(known); return load1(i + 1); }
+        adviceState = { running: true, step: "Loading " + (i + 1) + " of " + peers.length + ": " + peers[i].name, done: i, total: peers.length }; redraw();
+        return wait(SCAN_GAP).then(function () { return client.fetchQuery(kit.opponent({ data: { id: peers[i].id } })); }).then(function (f) { if (f) { duelFoes[peers[i].id] = f; foes.push(f); } }, function () {}).then(function () { return load1(i + 1); });
+      }
+      return load1(0).then(function () {
+        if (foes.length < ADVICE_MIN) { throw new Error("too few of those players could be loaded"); }
+        var avg = function (list, f) { return list.reduce(function (a, x) { return a + f(x); }, 0) / list.length; };
+        var points = Math.max(10, Math.round(avg(ADVICE_STATS, function (k) { return +me[k[0]] || 0; }) * 0.05 / 5) * 5);
+        var seeds = foes.map(function () { return Math.floor(Math.random() * 2147483647); });
+        // Runs one fighter against everyone, a player at a time, so the page keeps breathing.
+        function versus(who, label) {
+          var total = 0;
+          function step(i) {
+            if (i >= foes.length) { return Promise.resolve(total / foes.length * 100); }
+            adviceState = { running: true, step: "Simulating " + label + "…", done: i, total: foes.length }; redraw();
+            total += duelWinRate(kit, who, foes[i], seeds[i], ADVICE_SIMS);
+            return wait(0).then(function () { return step(i + 1); });
+          }
+          return step(0);
+        }
+        return versus(me, "your current stats").then(function (base) {
+          var rows = [];
+          function each(n) {
+            if (n >= ADVICE_STATS.length) { return Promise.resolve(); }
+            var k = ADVICE_STATS[n][0], plus = Object.assign({}, me); plus[k] = (+me[k] || 0) + points;
+            return versus(plus, "+" + points + " " + ADVICE_STATS[n][1]).then(function (win) {
+              rows.push({ key: k, mine: +me[k] || 0, others: Math.round(avg(foes, function (f) { return +f[k] || 0; })), gain: win - base });
+              return each(n + 1);
+            });
+          }
+          return each(0).then(function () {
+            rows.sort(function (a, b) { return b.gain - a.gain; });
+            var st = load();
+            st.duelAdvice = { at: Date.now(), spec: me.spec, peers: foes.length, points: points, base: base, rows: rows };
+            save(st);
+            adviceState = null;
+          });
+        });
+      });
+    }).catch(function (e) { adviceState = { error: String(e && e.message || e) }; }).then(redraw);
+  }
+  function adviceHtml(s) {
+    var a = s.duelAdvice, running = adviceState && adviceState.running, now = Date.now(), name = {};
+    ADVICE_STATS.forEach(function (k) { name[k[0]] = k[1]; });
+    var h = "<div class='dqhead' style='margin-top:12px'><span class='t grow'>Where to put stat points</span><button type='button' data-dueladvice" + (running ? " disabled" : "") + " title='Simulates your fights against players of your class from the last scan. Starts no fights and spends nothing.'>" + (running ? "Working…" : a ? "Check again" : "Check my stats") + "</button></div>";
+    if (running) { h += "<div class='st wait'>" + esc(adviceState.step) + "</div>" + (adviceState.total ? "<div class='bar' style='margin:6px 0'><i style='width:" + Math.round(adviceState.done / adviceState.total * 100) + "%'></i></div>" : ""); }
+    if (adviceState && adviceState.error) { h += "<div class='st bad'>Couldn't check: " + esc(adviceState.error) + ".</div>"; }
+    if (!a) { return running || adviceState ? h : h + "<div class='mqnote'>Compares your stats with players of your class from the last scan, and tries each stat a bit higher to see which wins you the most fights.</div>"; }
+    var best = a.rows[0], close = a.rows.length > 1 && best.gain - a.rows[1].gain < ADVICE_SAME, age = Math.max(0, Math.round((now - a.at) / 60000));
+    h += "<div class='dqfacts'>" + (best.gain < ADVICE_SAME ? "No stat stands out: <b>+" + a.points + "</b> anywhere barely changes your wins against these players."
+      : "Best next: <b>" + name[best.key] + "</b>" + (close ? " or <b>" + name[a.rows[1].key] + "</b>" : "") + ". <b>+" + a.points + "</b> adds about <b>" + best.gain.toFixed(1) + "</b> points to your win chance.") + "</div>";
+    h += "<table class='dq'><thead><tr><th style='text-align:left'>Stat</th><th>You</th><th title='Average base stat of those players, without gear'>Others</th><th title='Change in your average win chance with +" + a.points + " in this stat'>+" + a.points + "</th></tr></thead><tbody>";
+    a.rows.forEach(function (r) {
+      var behind = r.mine < r.others;
+      h += "<tr><td style='text-align:left;color:var(--fg);white-space:nowrap'>" + name[r.key] + "</td><td" + (behind ? " style='color:#e8c46a'" : "") + ">" + r.mine.toLocaleString("en-US") + "</td><td>" + r.others.toLocaleString("en-US") + "</td><td class='w " + (r.gain >= ADVICE_SAME ? "hi" : "") + "'>" + (r.gain >= 0 ? "+" : "") + r.gain.toFixed(1) + "</td></tr>";
+    });
+    return h + "</tbody></table><div class='mqnote'>Against " + a.peers + " " + esc(SPECS[a.spec] || "") + " players near your rank, " + ADVICE_SIMS + " fights each, your average win chance is " + a.base.toFixed(0) + "%. Checked " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - a.at) + " ago") + ". This compares equal points: it doesn't know what each upgrade costs. Other players of your class only, so it won't show how you do against the other classes.</div>";
+  }
 
   // ===== Personal: gang war =====
   // The game's gang war data has each district's next opponent in full, so that one is rated with the same simulated fights.
@@ -1832,6 +2339,50 @@ function reporter() {
     client.getQueryCache().findAll().forEach(function (q) { var d = q.state && q.state.data; if (d && d.nextDuelAttackAt) { at = new Date(d.nextDuelAttackAt).getTime() || 0; } });
     return at;
   }
+  function duelHtml(s) {
+    var scan = s.duelScan, me = duelMe(), running = duelState && duelState.running, myRank = me && me.ranking && +me.ranking.position || scan && scan.myRank || 0, cd = duelCooldown(), now = Date.now();
+    var h = "<div class='dqhead'><span class='grow'>Scan the players around you</span><span class='seg'>" + DUEL_RANGES.map(function (n) {
+      return "<button type='button' data-duelrange='" + n + "'" + (n === duelRange ? " class='on'" : "") + " title='" + n + " places above you and " + Math.ceil(n / 2) + " below'>" + n + "</button>";
+    }).join("") + "</span><button type='button' class='go' data-duelscan" + (running ? " disabled" : "") + ">" + (scan ? "Scan again" : "Scan") + "</button></div>";
+    h += "<div class='dqfacts'>" + (myRank ? "Your rank <b>#" + myRank + "</b>" : "") + (me && me.xp != null && last ? "" : "")
+      + (cd ? (myRank ? " · " : "") + (cd > now ? "Free attack in <b>" + leftText(cd - now) + "</b>" : "Free attack <b>ready</b>") : "") + "</div>";
+    if (running) { h += "<div class='st wait'>" + esc(duelState.step) + "</div>" + (duelState.total ? "<div class='bar' style='margin:6px 0'><i style='width:" + Math.round(duelState.done / duelState.total * 100) + "%'></i></div>" : ""); }
+    if (duelState && duelState.error) { h += "<div class='st bad'>Couldn't scan: " + esc(duelState.error) + ".</div>"; }
+    if (!scan) { return h + (running ? "" : "<div class='mqnote'>Press Scan to rate the players around your rank. It loads them one by one, about a second each, and starts no fights.</div>") + damageHtml() + (("")); }
+    var cap = duelCap(me), used = {};
+    scan.rows.forEach(function (r) { used[r.id] = attacksToday(s, r.id); });
+    var count = function (min) { return scan.rows.filter(function (r) { return r.win >= min && (!min || used[r.id] < cap); }).length; }, capped = scan.rows.filter(function (r) { return used[r.id] >= cap; }).length;
+    h += "<div class='mfilters'>" + [[70, "Beatable 70%+"], [50, "50%+"], [0, "All"]].map(function (o) {
+      return "<button type='button' data-duelfilter='" + o[0] + "'" + (duelFilter === o[0] ? " class='on'" : "") + ">" + o[1] + " " + count(o[0]) + "</button>";
+    }).join("") + "</div>";
+    // Players above you first, best rank on top; those below you after them, faded.
+    var rows = scan.rows.filter(function (r) { return r.win >= duelFilter && (!duelFilter || used[r.id] < cap); }), est = {};
+    var model = honorModel(s), myH = me && +me.honor || scan.myHonor;
+    scan.rows.forEach(function (r) { est[r.id] = honorEstimate(model, r, myH); });
+    // What a fight is worth on average: the win weighed by the win chance, less the loss weighed by the chance of losing.
+    var worth = function (r) { return (est[r.id] || 0) * r.win / 100 - honorLoss(model, r, myH) * (100 - r.win) / 100; };
+    if (duelSort === "honor") { rows = rows.slice().sort(function (a, b) { return (used[a.id] >= cap) - (used[b.id] >= cap) || worth(b) - worth(a); }); }
+    var honorTip = "An estimate from the rule found in real fights: usually within 1.5×, sometimes 2.4×.";
+    h += "<div class='dqhead' style='margin-top:0'><span class='grow'>Sort</span><span class='seg'>" + [["rank", "Best rank"], ["honor", "Best honor"]].map(function (o) {
+      return "<button type='button' data-duelsort='" + o[0] + "'" + (duelSort === o[0] ? " class='on'" : "") + (o[0] === "honor" ? " title='Honor if you win, weighed by your win chance'" : "") + ">" + o[1] + "</button>";
+    }).join("") + "</span></div>";
+    if (!rows.length) { h += "<div class='nomatch'>Nobody in this range at " + duelFilter + "%+. Try a wider scan or a lower filter.</div>"; }
+    else {
+      h += "<table class='dq'><thead><tr><th>Rank</th><th>Player</th><th>Lv</th><th>Win</th><th title='" + esc(honorTip + " First number: if you win. Second: if you lose.") + "'>Honor</th><th></th></tr></thead><tbody>";
+      rows.forEach(function (r) {
+        var cls = r.win >= 70 ? "hi" : r.win >= 50 ? "md" : "lo";
+        var full = used[r.id] >= cap;
+        h += "<tr" + (r.rank > scan.myRank || full ? " class='below'" : "") + "><td>#" + r.rank + "</td><td class='nm2'>" + specIcon(r.spec)
+          + "<a class='who' href='/game/player/" + esc(r.id) + "' title='" + esc((r.family ? r.family + ". " : "") + "Open profile") + "'>" + esc(r.name) + "</a></td><td>" + r.level + "</td><td class='w " + cls + "'>" + r.win + "%</td><td style='white-space:nowrap' title='" + esc(honorTip + " Win about +" + (est[r.id] || 0).toLocaleString("en-US") + ", lose about −" + honorLoss(model, r, myH).toLocaleString("en-US") + ". Worth about " + Math.round(worth(r)).toLocaleString("en-US") + " a fight at this win chance.") + "'>" + (est[r.id] ? "+" + honorShort(est[r.id]) + " <span class='idle'>−" + honorShort(honorLoss(model, r, myH)) + "</span>" : "?") + "</td>"
+          + "<td style='white-space:nowrap'>" + (full ? "<span class='idle' title='You attacked them " + used[r.id] + " times today, the daily limit. Resets at 00:00 UTC.'>" + used[r.id] + "/" + cap + " today</span>"
+            : "<a class='fight' href='/game/duel/compare/" + esc(r.id) + "' title='Open the game&#39;s fight screen. Nothing starts until you press its button." + (used[r.id] ? " Attacked " + used[r.id] + " of " + cap + " times today." : "") + "'>" + (used[r.id] ? used[r.id] + "/" + cap + " " : "") + "Fight ›</a>") + "</td></tr>";
+      });
+      h += "</tbody></table>";
+    }
+    var age = Math.max(0, Math.round((now - scan.at) / 60000));
+    if (capped && duelFilter) { h += "<div class='mqnote'>" + capped + " player" + (capped === 1 ? "" : "s") + " hidden: already attacked " + cap + " times today. See All.</div>"; }
+    return h + damageHtml() + adviceHtml(s) + (("")) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights, using your consumables. A real fight can still go either way." + fightCheckNote(s) + "</div>";
+  }
 
   var trendId = "";
 
@@ -1932,7 +2483,7 @@ function reporter() {
       return;
     }
      area = "personal"; 
-    html += "<div class='top' title='" + DRAG_TIP + "'>" + (("<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + " panel</span>")) + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + "</span>" : "") + "<span class='grow'></span>"
+    html += "<div class='top' title='" + DRAG_TIP + "'>" + (("<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>")) + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (MEMBER && myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
       + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
@@ -1944,11 +2495,12 @@ function reporter() {
     html = html.replace("</style>", "</style>" + xmasSnowHtml(s));
     html += alertHtml(s) + missionBarHtml();
     
-      html += "<div class='tabs'>" + (([["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["damage", "💥 Damage"]])).map(function (o) {
+      html += "<div class='tabs'>" + (([["missions", "🎯 Missions"], ["gang", "🗺️ Gang war"], ["timers", "⏱ Timers"], ["today", "📈 Today"], ["duels", "⚔️ Duels"]].concat(warTabOk() ? [["war", "🏴 War"]] : []))).map(function (o) {
         return "<button type='button' data-ptab='" + o[0] + "'" + (personalTab === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
       }).join("") + "</div>";
       var pt = personalTab;
-      box.innerHTML = html + ((pt === "damage" ? damageHtml() : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : xmasCardHtml(s) + missionHtml() + policeHtml()))
+      if (MEMBER && pt === "war" && !warTabOk()) { pt = "missions"; }
+      box.innerHTML = html + ((pt === "war" ? (last ? attackStatus() + plannerHtml(s) : "<div class='st'>Open the Family tab in the game once so the panel knows the family.</div>") : pt === "duels" || pt === "damage" ? duelHtml(s) : pt === "gang" ? gangHtml(s) : pt === "timers" ? timersHtml(s) : pt === "today" ? (last ? famEtaHtml(s, last.fam) : "") + todayHtml() + myActivityHtml(s) : xmasCardHtml(s) + missionHtml() + policeHtml()))
         + "<div class='ver'>" + (xmasOn() ? (city() === "miami" ? "🌴" : "🎄") + " Merry Christmas from " + esc(last && last.fam.name || "the family") + " · " : "") + (("Family panel")) + " v" + VERSION + "</div>";
       place(); tipTitles();
       return;
@@ -1991,6 +2543,213 @@ function reporter() {
     var w = tipBox.offsetWidth, h = tipBox.offsetHeight;
     var x = Math.max(8, Math.min(tipX + 12, window.innerWidth - w - 8)), y = tipY + 20 + h > window.innerHeight - 8 ? tipY - h - 10 : tipY + 20;
     tipBox.style.left = x + "px"; tipBox.style.top = Math.max(8, y) + "px";
+  }
+  var GEAR_SIMS = 300, GEAR_STEP = 25, GEAR_KEEP = 10 * 60000, GEAR_COACH = 0.02, gearFighters = {}, gearSpareP = null, gearRun = null, gearErr = {};
+  function warHealth(f, at) {
+    var t = +at, n = (Array.isArray(f.gang) ? f.gang : []).filter(function (g) { return g && g.id === "coach" && Date.parse(g.endsAt) > t; }).length;
+    return 1 + n * GEAR_COACH;
+  }
+  // The fighters of our last finished war, by id: they have their gang, and they stand in for members the game won't send.
+  function gearSpare() {
+    if (gearSpareP) { return gearSpareP; }
+    var done = last ? warsOf(last.fam).filter(function (w) { return w.status === "finished"; }).sort(function (a, b) { return startOf(b) - startOf(a); })[0] : null;
+    gearSpareP = (done ? warDetail(done.id) : Promise.resolve(null)).then(function (d) {
+      var o = {}, rp = d && d.replay;
+      if (rp) { (rp.attackers || []).concat(rp.defenders || []).forEach(function (f) { if (f && f.id != null) { o[String(f.id)] = f; } }); }
+      return o;
+    }, function () { gearSpareP = null; return {}; });
+    return gearSpareP;
+  }
+  function gearFighter(kit, id, spare) {
+    id = String(id);
+    var c = gearFighters[id], me = duelMe(), old = spare[id];
+    if (c && Date.now() - c.at < GEAR_KEEP) { return Promise.resolve(c.f); }
+    if (me && String(me.id) === id) { gearFighters[id] = { f: me, at: Date.now() }; return Promise.resolve(me); }
+    return client.fetchQuery(kit.opponent({ data: { id: +id } })).then(function (f) { return f && Array.isArray(f.combat) ? f : null; }, function () { return null; }).then(function (f) {
+      if (f && !Array.isArray(f.gang) && old && Array.isArray(old.gang)) { f = Object.assign({}, f, { gang: old.gang }); }
+      f = f || old || null;
+      if (f) { gearFighters[id] = { f: f, at: Date.now() }; }
+      return f;
+    });
+  }
+  // A family's page, read fresh (who registered can change until the battle).
+  function freshFamily(id) {
+    if (/^\d+$/.test(String(id))) { id = +id; } // the game only takes a number (a button gives text)
+    return familyOptions().then(function (fo) {
+      if (!fo || !client) { throw new Error("open the Family tab once, then try again"); }
+      return client.fetchQuery(Object.assign({}, fo({ view: "home", familyId: id, search: "", page: 0 }), { staleTime: 30000 }));
+    }).then(function (d) { return d && (d.family || d); });
+  }
+  // Who fights on each side: {attack, ours: [ids], theirs: [ids], names: {id: name}, foe, at, guess (everyone counted, not sign-ups)}.
+  // everyone: for a war just declared, before people register: all of ours who may fight in it (12 hours in the family when it
+  // was declared) and all of theirs.
+  function gearSides(kind, id, everyone) {
+    var fam = last.fam, names = {}, s = load();
+    members(fam).forEach(function (m) { names[m.id] = m.name; });
+    var w = kind === "war" ? warsOf(fam).filter(function (x) { return String(x.id) === String(id); })[0] : null;
+    if (kind === "war" && !w) { return Promise.reject(new Error("that war isn't in the family's list any more")); }
+    var attack = !w || w.attackerId === fam.id, foeId = w ? (attack ? w.defenderId : w.attackerId) : id;
+    return freshFamily(foeId).then(function (foe) {
+      if (!foe || !Array.isArray(foe.members)) { throw new Error("their family page couldn't be loaded"); }
+      var all = foe.members.map(function (m) { names[String(m.userId)] = m.name; return String(m.userId); });
+      var sw = w && !everyone && (foe.scheduledWars || []).filter(function (x) { return String(x.id) === String(w.id); })[0];
+      return {
+        attack: attack, foe: foe.name || (w ? nameOf(attack ? w.defender : w.attacker) : "?"), names: names, guess: !sw,
+        ours: w && !everyone ? (w.registeredUsers || []).map(String)
+          : members(fam).filter(function (m) { return !w || couldFight(s, m, declaredAt(w)); }).map(function (m) { return m.id; }),
+        theirs: sw && Array.isArray(sw.registeredUsers) ? sw.registeredUsers.map(String) : all,
+        at: w ? Math.max(Date.now(), startOf(w)) : Date.now() + WAR_PREP_HOURS * HOUR
+      };
+    });
+  }
+  // Plays the war out n times from game number `from`, adding to acc: {n, wins, lost: [our fighters lost per war], foeWins: {id: rounds won}}.
+  function gearPlay(kit, ours, theirs, attack, at, from, n, acc) {
+    var byXp = function (a) { return a.map(function (f) { return fighterData(f); }).sort(function (x, y) { return (+x.xp || 0) - (+y.xp || 0); }); };
+    var us = byXp(ours), them = byXp(theirs), hp = {}, mine = {}, when = new Date(at);
+    us.concat(them).forEach(function (f) { var h = warHealth(f, at); if (h !== 1) { hp[String(f.id)] = h; } });
+    us.forEach(function (f) { mine[String(f.id)] = true; });
+    acc = acc || { n: 0, wins: 0, lost: [], foeWins: {} };
+    for (var i = from; i < from + n; i++) {
+      var ev, lost = 0, won = false;
+      try { ev = kit.fight({ aggressors: attack ? us : them, targets: attack ? them : us, rnd: new kit.Rnd(i * 7919 + 17), useConsumables: true, at: when, initialHealth: hp, maxTurnsPerRound: 1000 }); }
+      catch (e) { acc.n++; acc.lost.push(us.length); continue; } // past the game's turn limit: counted as lost
+      ev.forEach(function (e) {
+        if (e.type === "character_died" && mine[String(e.id)]) { lost++; }
+        else if (e.type === "round_result" && !mine[String(e.winner)]) { acc.foeWins[e.winner] = (acc.foeWins[e.winner] || 0) + 1; }
+        else if (e.type === "fight_result") { won = (e.winners || []).some(function (x) { return mine[String(x)]; }); }
+      });
+      acc.n++; acc.lost.push(lost); if (won) { acc.wins++; }
+    }
+    return acc;
+  }
+  function gearSummary(acc, names) {
+    var l = acc.lost.slice().sort(function (a, b) { return a - b; }), q = function (p) { return l[Math.min(l.length - 1, Math.floor(l.length * p))]; };
+    var top = Object.keys(acc.foeWins).sort(function (a, b) { return acc.foeWins[b] - acc.foeWins[a]; })[0];
+    return { pct: Math.round(acc.wins / acc.n * 100), lost: [q(0.1), q(0.5), q(0.9)], danger: top ? { name: names[String(top)] || "#" + top, wins: Math.round(acc.foeWins[top] / acc.n * 10) / 10 } : null };
+  }
+  // Works a war out with gear and saves it as s.gear[key]; resolves with that record, or rejects with why it couldn't.
+  // Checks run one after another (gearQueue), whether from a button or a war alert. step(text) tells how far it is.
+  var gearQueue = Promise.resolve();
+  function gearCheck(kind, id, everyone, step) {
+    var run = gearQueue.then(function () { return gearWork(kind, id, everyone, step || function () {}); });
+    gearQueue = run.catch(function () {});
+    return run;
+  }
+  function gearWork(kind, id, everyone, step) {
+    var key = kind + "-" + id + (everyone ? "-all" : ""), kit, sides;
+    if (!last || !client) { return Promise.reject(new Error("the game's data isn't loaded")); }
+    step("Loading the game's fight code…");
+    return duelTools().then(function (k) { kit = k; step("Reading who fights…"); return gearSides(kind, id, everyone); }).then(function (x) {
+      sides = x;
+      return gearSpare();
+    }).then(function (spare) {
+      var ids = sides.ours.concat(sides.theirs), got = {}, i = 0;
+      function next() {
+        if (i >= ids.length) { return Promise.resolve(got); }
+        var one = ids[i++], cached = gearFighters[one] && Date.now() - gearFighters[one].at < GEAR_KEEP;
+        step("Loading fighter " + i + " of " + ids.length + ": " + (sides.names[one] || "#" + one));
+        return (i > 1 && !cached ? wait(SCAN_GAP) : Promise.resolve()).then(function () { return gearFighter(kit, one, spare); })
+          .then(function (f) { if (f) { got[one] = f; } }).then(next);
+      }
+      return next();
+    }).then(function (got) {
+      var pick = function (a) { return a.filter(function (x) { return got[x]; }).map(function (x) { return got[x]; }); };
+      var ours = pick(sides.ours), theirs = pick(sides.theirs), missing = sides.ours.concat(sides.theirs).filter(function (x) { return !got[x]; }).map(function (x) { return sides.names[x] || "#" + x; });
+      if (!ours.length || !theirs.length) { throw new Error(!sides.ours.length ? "nobody of ours is registered yet" : !sides.theirs.length ? "nobody of theirs is registered yet" : "the fighters couldn't be loaded"); }
+      return new Promise(function (done) {
+        var acc = null, from = 0;
+        (function more() {
+          acc = gearPlay(kit, ours, theirs, sides.attack, sides.at, from, GEAR_STEP, acc); from += GEAR_STEP;
+          step("Playing the war out… " + Math.round(Math.min(1, from / GEAR_SIMS) * 100) + "%");
+          if (from < GEAR_SIMS) { setTimeout(more, 0); } else { done(acc); }
+        })();
+      }).then(function (acc) {
+        var s = load(), r = gearSummary(acc, sides.names), now = Date.now();
+        s.gear = s.gear || {};
+        Object.keys(s.gear).forEach(function (k) { if (now - s.gear[k].at > 3 * DAY) { delete s.gear[k]; } });
+        s.gear[key] = { at: now, pct: r.pct, lost: r.lost, danger: r.danger, ours: ours.length, theirs: theirs.length, missing: missing, guess: sides.guess, foe: sides.foe };
+        save(s);
+        return s.gear[key];
+      });
+    });
+  }
+  function runGear(kind, id) {
+    var key = kind + "-" + id;
+    if (gearRun) { return; }
+    gearRun = { key: key, step: "Waiting…" }; delete gearErr[key]; redraw();
+    gearCheck(kind, id, false, function (t) { gearRun.step = t; redraw(); })
+      .catch(function (e) { gearErr[key] = String(e && e.message || e); }).then(function () { gearRun = null; redraw(); });
+  }
+  // A war's result with gear, or the button to work it out.
+  function gearHtml(s, kind, id, label) {
+    var key = kind + "-" + id, g = s.gear && (s.gear[key] || s.gear[key + "-all"]), run = gearRun && gearRun.key === key; // -all: the new-war alert's check
+    var btn = "<button type='button' class='inv' data-gear='" + esc(key) + "'" + (gearRun ? " disabled" : "") + " title='Loads every fighter with their gear and plays the war out " + GEAR_SIMS + " times, the way the game fights it'>" + (g ? "🔄 Again" : "🔍 " + label) + "</button>";
+    if (run) { return " <span class='idle'>" + esc(gearRun.step) + "</span>"; }
+    if (gearErr[key]) { return " " + btn + " <span class='bad'>Couldn't check: " + esc(gearErr[key]) + "</span>"; }
+    if (!g) { return " " + btn; }
+    var r = rating(1, g.pct), age = Math.round((Date.now() - g.at) / 60000);
+    return "<div class='gear'>" + r[0] + " <b>" + g.pct + "%</b> with gear · " + g.ours + " vs " + g.theirs + (g.guess ? " (all of theirs)" : "")
+      + " · we'd lose about <b>" + g.lost[1] + "</b>" + (g.lost[0] !== g.lost[2] ? " (" + g.lost[0] + "–" + g.lost[2] + ")" : "")
+      + (g.danger ? " · their danger: <b>" + esc(g.danger.name) + "</b> (~" + g.danger.wins + " duels won)" : "")
+      + " · <span class='idle'>" + (age < 1 ? "just now" : age < 60 ? age + "m ago" : clock(g.at)) + "</span>"
+      + (g.missing && g.missing.length ? " · <span class='idle' title='" + esc(g.missing.join(", ")) + "'>" + g.missing.length + " couldn't be loaded</span>" : "") + " " + btn + "</div>";
+  }
+  function plannerHtml(s) {
+    var sc = s.scan, us = summary(last.fam), h = "";
+    h += "<div class='stats' style='grid-template-columns:repeat(3,1fr)'>"
+      + "<div class='stat'><b>" + us.strength.toLocaleString("en-US") + "</b><span>our strength</span></div>"
+      + "<div class='stat'><b>" + us.avg + "</b><span>avg member level</span></div>"
+      + "<div class='stat'><b>" + (sc ? "#" + sc.own : "–") + "</b><span>our rank" + (sc ? " (can attack " + Math.max(1, sc.own - WINDOW) + "–" + (sc.own + WINDOW) + ")" : "") + "</span></div></div>";
+    var ours = warsOf(last.fam).filter(function (w) { return w.status === "preparing" && w.attackerId === last.fam.id; });
+    if (ours.length) { h += "<div class='st wait'>We already have an attack planned on " + esc(nameOf(ours[0].defender)) + (startOf(ours[0]) > Date.now() ? ": battle " + inTime(startOf(ours[0])) : "") + ". The game allows one attack at a time.</div>"; }
+    var planned = warsOf(last.fam).filter(function (w) { return w.status === "preparing"; }).sort(function (a, b) { return startOf(a) - startOf(b); });
+    if (planned.length) {
+      h += "<div class='gearbox'><b>Our wars</b>" + planned.map(function (w) {
+        var attack = w.attackerId === last.fam.id;
+        return "<div class='gw'>" + (attack ? "⚔️ Attack on " : "🛡️ Defence against ") + "<b>" + esc(nameOf(attack ? w.defender : w.attacker)) + "</b> · battle " + inTime(startOf(w))
+          + " · " + (w.registeredUsers || []).length + " of ours registered" + gearHtml(s, "war", w.id, "Check with gear") + "</div>";
+      }).join("") + "</div>";
+    }
+    var mayDeclare = canDeclare(last.fam.private);
+    if (scanning && scanning.running) { h += "<div class='st wait'>" + esc(scanning.step) + "</div>"; }
+    else if (scanning && scanning.error) { h += "<div class='st bad'>Scan failed: " + esc(scanning.error) + ".</div>"; }
+    // Buttons above the list, so nothing needs scrolling down.
+    h += "<div class='row'><button type='button' class='go' data-scan" + (scanning && scanning.running ? " disabled" : "") + ">" + (sc ? "Scan again" : "Scan targets") + "</button>"
+      + (sc && s.webhook && !MEMBER ? "<button type='button' data-postplan>Post to leadership chat</button>" : "")
+      + (sc ? "<span class='idle'>Scanned " + clock(sc.at) + (Date.now() - sc.at > 3600000 ? " (over an hour ago, scan again before deciding)" : "") + "</span>" : "") + "</div>";
+    if (sc) {
+      var v = planView(s), every = targets(s), all = every.filter(function (t) { return !t.locked; }), ready = all.filter(function (t) { return !t.busy; }).length, rows = plannerRows(s);
+      h += "<div class='row filters'><span class='seg'>" + [["all", "All", all.length], ["ready", "Ready", ready], ["busy", "Not ready", all.length - ready]].map(function (o) {
+        return "<button type='button' data-pshow='" + o[0] + "' class='" + (v.show === o[0] ? "on" : "") + "'>" + o[1] + " (" + o[2] + ")</button>";
+      }).join("") + "</span><span class='seg'>" + [["best", "Best target"], ["win", "Win %"], ["free", "Free soonest"]].map(function (o) {
+        return "<button type='button' data-psort='" + o[0] + "' class='" + (v.sort === o[0] ? "on" : "") + "'>" + o[1] + "</button>";
+      }).join("") + "</span></div>";
+      h += radarHtml(s, all);
+      h += "<table><thead><tr><th>#</th><th>Family</th><th>Lv</th><th title='Members'>Mem</th><th title='Average member level'>Avg</th><th title='Average level of their top 5'>Top 5</th><th>Honor</th>"
+        + "<th title='Win chance. A rough guess from levels until " + LEARN_MIN + " of our wars are logged, then learned from our results.'>Win %</th></tr></thead><tbody>";
+      if (!rows.length) { h += "<tr><td colspan='8' style='text-align:center'>No families " + (v.show === "ready" ? "ready to attack right now." : v.show === "busy" ? "under attack right now." : "found in our window.") + "</td></tr>"; }
+      rows.forEach(function (t) {
+        var c = t.ratio ? chance(s, t.ratio) : null, r = t.ratio ? rating(t.ratio, c) : ["⚪", "?"];
+        var by = (t.attackedBy || []).join(", "), on = (t.attackingOn || []).join(", ");
+        var byText = by && by !== "?" ? " by " + esc(by) : "";
+        h += "<tr" + (t.busy ? " class='off'" : "") + "><td>" + t.rank + "</td><td><span>" + esc(t.name) + "</span>"
+          + (t.busy ? " <span class='idle' title='Already under attack" + byText + ": it can&#39;t be attacked until that battle is fought'>under attack" + byText + "</span>"
+            + (t.freeAt ? " <span class='free'>⏳ free " + inTime(t.freeAt) + "</span>" : "")
+            : t.attacked ? " <span class='free now'>✅ free since " + clock(t.freeAt) + "</span>"
+            : t.attacking ? " <span class='idle'>attacking" + (on && on !== "?" ? " " + esc(on) : "") + "</span>" : "")          + (!mayDeclare || ours.length || t.busy ? "" : " <button type='button' class='inv' data-attacknow='" + esc(t.id) + "'" + (attackBusy ? " disabled" : "") + ">⚔️ Attack now</button>")
+          + gearHtml(s, "fam", t.id, "Gear") + "</td>"
+          + "<td>" + (t.level || "?") + "</td><td>" + (t.members || "?") + "</td><td>" + (t.sum ? t.sum.avg : "?") + "</td><td>" + (t.sum ? t.sum.top5 : "?") + "</td>"
+          + "<td>" + (t.honor || 0).toLocaleString("en-US") + "</td><td title='Their strength " + (t.sum ? t.sum.strength.toLocaleString("en-US") : "?") + (t.ratio ? ", we are " + t.ratio.toFixed(2) + "× as strong" : "") + "'>" + r[0] + " "
+          + (c != null ? (learned(s) ? "" : "~") + c + "%" : "?") + "</td></tr>";
+      });
+      h += "</tbody></table>" + lockedHtml(every) + "<div class='st'>"
+        + "🟢 65%+ · 🟡 40–65% · 🔴 under 40%. "
+        + "Strength counts every member by level, since who registers isn't known. 🔍 Gear plays the war out with everyone's real gear instead, weakest fighters first like the game. "
+        + (learned(s) ? "Percentages are learned from " + lessonsNote(s) + "." : "~ = rough guess from levels (1.3× stronger ≈ 63%, 2× ≈ 80%) until " + LEARN_MIN + " of our wars are logged (" + (s.warLog || []).length + " so far), then learned from our results.") + "</div>";
+    } else if (!scanning) {
+      h += "<div class='st'>Scan the families ranked up to " + WINDOW + " places above and below us to see who we can attack and how strong they are. It loads about 20 family pages, one after another (takes ~20 seconds).</div>";
+    }
+    return h;
   }
 
   // Drag the panel by its top row. The spot is remembered; double-click the top row to send it back to the corner.
@@ -2135,6 +2894,7 @@ function reporter() {
     if (t.hasAttribute("data-close")) { closed = true; if (box) { box.remove(); box = null; } setDock(0); tipX = -1; showTip(); return; }
     if (t.hasAttribute("data-min")) { s.min = !s.min; save(s); redraw(); return; }
     if (t.hasAttribute("data-polshare")) { var on = t.getAttribute("data-polshare") === "on"; policeShareSet(null, function (x) { x.off = !on; if (on) { x.sentAt = 0; x.tryAt = 0; } }); redraw(); return; }
+    if (t.hasAttribute("data-polshow")) { var pk = t.getAttribute("data-polshow"); s.policeHide = s.policeHide || {}; s.policeHide[pk] = !s.policeHide[pk]; save(s); redraw(); return; }
     if (t.hasAttribute("data-polopen")) { s.policeOpen = !s.policeOpen; save(s); redraw(); return; }
     if (t.hasAttribute("data-xsnow")) { s.xmasSnow = s.xmasSnow === false; save(s); redraw(); return; }
     if (t.hasAttribute("data-xcard")) { s.xmasCard = new Date().toDateString(); save(s); redraw(); return; }
@@ -2142,6 +2902,21 @@ function reporter() {
     if (t.hasAttribute("data-mqmode")) { setMqMode(t.getAttribute("data-mqmode")); redraw(); return; }
     if (t.hasAttribute("data-ptab")) { personalTab = t.getAttribute("data-ptab"); redraw(); return; }
     if (t.hasAttribute("data-gangscan")) { runGangScan(); return; }
+    if (t.hasAttribute("data-duelrange")) { duelRange = +t.getAttribute("data-duelrange"); redraw(); return; }
+    if (t.hasAttribute("data-duelscan")) { runDuelScan(); return; }
+    if (t.hasAttribute("data-duelfilter")) { duelFilter = +t.getAttribute("data-duelfilter"); redraw(); return; }
+    if (t.hasAttribute("data-duelsort")) { duelSort = t.getAttribute("data-duelsort"); redraw(); return; }
+    if (t.hasAttribute("data-dueladvice")) { runDuelAdvice(); return; }
+    if (!MEMBER || warTabOk()) { // the war planner: the leader's panel, and Counselors in the Family Panel
+      if (t.hasAttribute("data-scan")) { runScan(); return; }
+      if (t.hasAttribute("data-attacknow")) { attackNow(t.getAttribute("data-attacknow")); return; }
+      if (t.hasAttribute("data-gear")) { var gk = t.getAttribute("data-gear").split("-"); runGear(gk[0], gk.slice(1).join("-")); return; }
+      if (t.hasAttribute("data-pshow") || t.hasAttribute("data-psort")) {
+        var pv = planView(s);
+        if (t.hasAttribute("data-pshow")) { pv.show = t.getAttribute("data-pshow"); } else { pv.sort = t.getAttribute("data-psort"); }
+        s.planView = pv; save(s); redraw(); return;
+      }
+    }
      return; 
   }
 
@@ -2246,6 +3021,18 @@ function reporter() {
   }
   setInterval(updateAlert, 1000);
 
+  function radarHtml(s, list) {
+    if (!fxOn(s, "radar") || !list.length) { return ""; }
+    var dots = list.slice().sort(function (a, b) { return a.rank - b.rank; }).map(function (t, i) {
+      var c = t.ratio ? chance(s, t.ratio) : null, a = i * 137.5 * Math.PI / 180, r = 16 + 82 * Math.max(0, Math.min(1, (c == null ? 50 : c) / 100));
+      var col = t.busy ? "#7b8494" : c == null ? "#c8ccd4" : c >= 70 ? "#6fe07a" : c >= 40 ? "#ffd166" : "#ff5c6c", size = t.ratio ? Math.max(2.6, Math.min(7.5, 3.6 / t.ratio)) : 3.5;
+      return "<circle class='" + (t.busy ? "" : "rb") + "' style='animation-delay:" + (-i * 0.31).toFixed(2) + "s' cx='" + (120 + Math.cos(a) * r).toFixed(1) + "' cy='" + (120 + Math.sin(a) * r).toFixed(1) + "' r='" + size.toFixed(1) + "' fill='" + col + "' stroke='rgba(0,0,0,.5)' stroke-width='.6'"
+        + " title='" + esc("#" + t.rank + " " + t.name + (c != null ? ": ~" + c + "% win" : "") + (t.busy ? " (not attackable now)" : "")) + "'/>";
+    }).join("");
+    var rings = [38, 68, 98].map(function (r) { return "<circle cx='120' cy='120' r='" + r + "' fill='none' stroke='currentColor' stroke-opacity='.2'/>"; }).join("");
+    return "<div class='radar'><div class='rsw' style='animation-delay:" + (-(Date.now() % 4000) / 1000).toFixed(2) + "s'></div><img alt='' src='" + INTRO_LOGO + "'><svg viewBox='0 0 240 240'>" + rings + "<path d='M120 16V224M16 120H224' stroke='currentColor' stroke-opacity='.12'/>" + dots + "</svg></div>"
+      + "<div class='st' style='text-align:center;margin-top:0'>Threat radar: closer to the middle is more dangerous. Blinking means attackable now.</div>";
+  }
 
 
 
@@ -2254,6 +3041,7 @@ function reporter() {
 
 
 
+  var INTRO_LOGO = "data:image/webp;base64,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";
 
   function tick() {
     var path = location.pathname.replace(/\/+$/, "");
@@ -2264,7 +3052,7 @@ function reporter() {
         if (path !== PAGE) { personalTab = path === DUELS ? "duels" : "missions"; }
       }
       if (path === GANGWAR) { area = "personal"; personalTab = "gang"; }
-       area = "personal"; if (personalTab === "duels") { personalTab = "damage"; } 
+       area = "personal"; if (personalTab === "damage") { personalTab = "duels"; } 
     }
     var fresh = readFamily();
     // The game may drop the family data from its cache after leaving the tab; a refresh by keepFresh still lands on the query itself.
@@ -2282,6 +3070,7 @@ function reporter() {
     trackFamXp();
     rememberTimers();
     hookToday();
+    learnDuels();
     
     checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     policeWatch();
