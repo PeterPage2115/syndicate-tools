@@ -7359,8 +7359,10 @@ function reporter() {
       fillTicker();
       tickerEl.addEventListener("animationend", fillTicker);
     }
-    var r = box.getBoundingClientRect(), cut = parseFloat(getComputedStyle(box).borderLeftWidth) || 0;
-    tickerEl.style.left = r.left + cut + "px"; tickerEl.style.width = r.width - cut * (box.classList.contains("dock") ? 1 : 2) + "px"; tickerEl.style.top = r.bottom - 24 - (box.classList.contains("dock") ? 0 : cut) + "px";
+    // The game scales the whole page (a transform on <body>) to fit its stage in the window, and the ticker sits in that scaled page
+    // like the panel, so it goes by the panel's own layout box (offset*), not by its scaled size on screen (getBoundingClientRect).
+    var cut = parseFloat(getComputedStyle(box).borderLeftWidth) || 0;
+    tickerEl.style.left = box.offsetLeft + cut + "px"; tickerEl.style.width = box.offsetWidth - cut * (box.classList.contains("dock") ? 1 : 2) + "px"; tickerEl.style.top = box.offsetTop + box.offsetHeight - 24 - (box.classList.contains("dock") ? 0 : cut) + "px";
     tickerEl.style.borderRadius = box.classList.contains("dock") ? "0" : "0 0 8px 8px";
   }
   function fillTicker() {
