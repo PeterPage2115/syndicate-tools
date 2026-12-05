@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.59.0
+// @version      2.60.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.59.0";
+  var VERSION = "2.60.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.60.0": [
+      "Police odds only count fights you win from now on (the police never come after a lost fight). What's counted so far stays. The family police odds now also have Survival and Wanted, and both police odds show as cards in three columns."
+    ],
     "2.59.0": [
       "Police odds (yours and the family's) now show as small cards: police and SWAT as a percentage of fights for gang war, duels, missions and all fights. Show lists opens the full lists with the likely ranges."
     ],
@@ -4123,7 +4126,7 @@ function reporter() {
     + "#ID .xhat em:before{content:'';position:absolute;left:-7px;top:10px;width:14px;height:4px;border-radius:3px;background:#fff}#ID .xhat em:after{content:'';position:absolute;left:-2px;top:-3px;width:5px;height:5px;border-radius:50%;background:#fff}"
     + "#ID .xgift{display:flex;gap:10px;align-items:center;margin:8px 0;padding:8px 10px;border-radius:8px;font-size:12px;background:linear-gradient(90deg,rgba(255,70,80,.2),rgba(255,210,90,.1));border:1px dashed var(--gold)}"
     + "#ID .xgift .xg{font-size:22px}#ID .xgift b{color:var(--gold)}#ID .xgift span{color:var(--muted)}#ID .xgift .grow{min-width:0}#ID .xgift button{align-self:flex-start;border:0;padding:0 2px;font-size:13px;color:var(--muted)}"
-    + "#ID .pcards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0 6px}#ID .pcard{min-width:0;background:var(--soft);border-radius:8px;padding:6px 8px;font-size:10.5px;color:var(--muted);line-height:1.35}"
+    + "#ID .pcards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:2px 0 6px}#ID .pcard{min-width:0;background:var(--soft);border-radius:8px;padding:6px 8px;font-size:10.5px;color:var(--muted);line-height:1.35}"
     + "#ID .pcard .pl{display:block;color:var(--fg);font-weight:600;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}#ID .pcard .pr{white-space:nowrap}"
     + "#ID .pcard .pr b{font:normal 17px/1.15 Impact,'Arial Narrow',sans-serif;letter-spacing:.02em;color:var(--accent);margin-right:3px}#ID .pcard .pr.sw b{color:var(--up)}#ID .pcard .pr.none b{color:var(--muted);opacity:.7}"
     + "#ID .pcard.all{box-shadow:inset 0 0 0 1px var(--accent)}#ID .pcard .pn{display:block;margin-top:2px;font-size:10px}#ID .mqhead button.pmore{padding:2px 8px;font-size:10px;letter-spacing:0;text-transform:none}"
@@ -4537,6 +4540,37 @@ function reporter() {
     pd.cur = id ? { id: id, giver: d.data && d.data.giver || "" } : null;
     save(s);
   }
+  // Did you win the fight that was just claimed? The fight pages get their fight from the game's router (mission fights, survival, …)
+  // or its data cache (duels), and the fight's events end with one that names the winners. true / false, or null when it can't be told.
+  function fightWonNow() {
+    var me = duelMe(), ids = [ACCT, me && me.id].filter(function (x) { return x != null; }).map(String);
+    if (!ids.length) { return null; }
+    function inEvents(ev) {
+      if (!Array.isArray(ev)) { return null; }
+      for (var i = ev.length - 1; i >= 0; i--) {
+        var w = ev[i] && ev[i].winners;
+        if (Array.isArray(w)) { return w.some(function (x) { return ids.indexOf(String(x)) >= 0; }); }
+      }
+      return null;
+    }
+    function find(o, depth) {
+      if (!o || typeof o !== "object" || depth > 3) { return null; }
+      var r = inEvents(o.events);
+      // A loss only counts as one when you're in that fight at all (so a different id can't hide every fight).
+      if (r === false) { var j = JSON.stringify(o); if (!ids.some(function (x) { return j.indexOf(x) >= 0; })) { r = null; } }
+      if (r !== null) { return r; }
+      for (var k in o) { if (o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) { r = find(o[k], depth + 1); if (r !== null) { return r; } } }
+      return null;
+    }
+    try {
+      var rt = window.__TSR_ROUTER__, ms = rt && rt.state && rt.state.matches || [];
+      for (var i = ms.length - 1; i >= 0; i--) { var r = find(ms[i].loaderData, 0); if (r !== null) { return r; } }
+      var best = null;
+      client.getQueryCache().findAll({ queryKey: ["getDuelFn"] }).forEach(function (q) { if (q.state.data && (!best || q.state.dataUpdatedAt > best.state.dataUpdatedAt)) { best = q; } });
+      if (best && Date.now() - best.state.dataUpdatedAt < 30 * 60000) { var d = find(best.state.data, 0); if (d !== null) { return d; } }
+    } catch (e) {}
+    return null;
+  }
   function notePolice(data, manual) {
     if (!data || typeof data !== "object") { return; }
     var s = load(), pd = policeStore(s), changed = false, now = Date.now(), enc = data.encounter, rp = data.replay;
@@ -4547,11 +4581,14 @@ function reporter() {
       if (k === "mission" || k === "other") { var l = pd.last; if (l && now - l.at < 15 * 60000) { g = l.giver; k = "mission"; } }
       var ck = { at: now, k: k, g: g, e: enc ? (enc.type === "swat" ? "swat" : "police") : 0 };
       if (enc && enc.id != null) { ck.id = String(enc.id); }
-      // Gang war: only wins count, so note whether the fight just claimed was won (the game's saved last gang war fight).
+      // Only won fights count (the police never come after a lost one). Gang war: the game's saved last gang war fight says it.
+      var won = fightWonNow();
       if (k === "gangwar") {
         var gw = client.getQueryCache().find({ queryKey: ["city", "gangwar"] }), lf = gw && gw.state.data && gw.state.data.lastFight;
-        if (lf && typeof lf.won === "boolean" && (!lf.foughtAt || now - new Date(lf.foughtAt).getTime() < 30 * 60000)) { ck.w = lf.won; }
+        if (lf && typeof lf.won === "boolean" && (!lf.foughtAt || now - new Date(lf.foughtAt).getTime() < 30 * 60000)) { won = lf.won; }
       }
+      if (won === false && !enc) { return; } // a lost fight: not counted (police after a loss would still be, to be safe)
+      if (won === true) { ck.w = true; }
       // The same police still waiting (not fought or escaped yet) is not a new one.
       var prev = pd.checks[pd.checks.length - 1];
       if (!(ck.id && prev && prev.id === ck.id)) { pd.checks.push(ck); pd.checks = pd.checks.slice(-POLICE_KEEP); changed = true; }
@@ -4570,10 +4607,10 @@ function reporter() {
   var POLICE_BUCKET = "https://script.google.com/macros/s/AKfycbw8Vb7iC_D2Ik8ApXl-PRAz1WVKqAlz8B3oJkwl2uTXwC7rlSMaImi3voAcn0rZEITc/exec";
   var POLICE_SEND_EVERY = 24 * 3600000, POLICE_FAM_EVERY = 6 * 3600000, POLICE_RETRY = 3600000, policeBusy = false;
   function policeCounts(pd) {
-    var k = { gangwar: [0, 0, 0], duel: [0, 0, 0], mission: [0, 0, 0] };
+    var k = { gangwar: [0, 0, 0], duel: [0, 0, 0], mission: [0, 0, 0], survival: [0, 0, 0], wanted: [0, 0, 0] };
     (pd.checks || []).forEach(function (x) {
       var r = k[x.k === "other" ? "mission" : x.k];
-      if (!r || x.k === "gangwar" && x.w !== true) { return; }
+      if (!r || x.w === false || x.k === "gangwar" && x.w !== true) { return; }
       r[0]++; if (x.e === "police") { r[1]++; } if (x.e === "swat") { r[2]++; }
     });
     var xp = (pd.fights || []).filter(function (f) { return f.won && f.fx === "mission_xp" && f.v > 0; }).length;
@@ -4620,13 +4657,13 @@ function reporter() {
   function policeFamHtml(s) {
     var sh = s.policeShare || {}, t = sh.fam, h = "";
     if (t && t.accounts && t.k) {
-      var rows = [["gangwar", "Gang war (wins)", "Gang war"], ["duel", "Duels"], ["mission", "Missions"]], all = [0, 0, 0], cards = [], list = "";
+      var rows = [["gangwar", "Gang war (wins)", "Gang war"], ["duel", "Duels"], ["mission", "Missions"], ["survival", "Survival"], ["wanted", "Wanted"]], all = [0, 0, 0], cards = [], list = "";
       h += "<div class='mqhead' style='margin-top:12px'><span class='t grow'>👨‍👩‍👦 Family police odds</span><span class='idle'>" + t.accounts + " account" + (t.accounts === 1 ? "" : "s") + "</span>" + policeMoreBtn(s) + "</div>";
       rows.forEach(function (o) {
-        var r = t.k[o[0]]; if (!Array.isArray(r) || !r[0]) { return; }
+        var r = Array.isArray(t.k[o[0]]) ? t.k[o[0]] : [0, 0, 0];
         for (var i = 0; i < 3; i++) { all[i] += +r[i] || 0; }
         cards.push({ label: o[1], short: o[2], n: +r[0], p: +r[1], w: +r[2] });
-        list += "<tr><td>" + o[1] + "</td><td>" + (+r[0]) + "</td><td>" + oddsText(+r[1], +r[0]) + "</td><td>" + oddsText(+r[2], +r[0]) + "</td></tr>";
+        if (r[0]) list += "<tr><td>" + o[1] + "</td><td>" + (+r[0]) + "</td><td>" + oddsText(+r[1], +r[0]) + "</td><td>" + oddsText(+r[2], +r[0]) + "</td></tr>";
       });
       cards.push({ label: "All fights", n: all[0], p: all[1], w: all[2], all: true });
       h += policeCardsHtml(cards);
@@ -4651,12 +4688,12 @@ function reporter() {
     var s = load(), pd = s.police;
     var h = "<div class='mqhead' style='margin-top:14px'><span class='t grow'>🚓 Police odds</span></div>";
     if (!pd || !pd.checks.length) {
-      return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights, and what they give. It starts counting with your next fight; nothing to show yet.</div>" + policeFamHtml(s || {});
+      return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win (they never come after a lost one), and what they give. It starts counting with your next win; nothing to show yet.</div>" + policeFamHtml(s || {});
     }
     // Gang war counts only won fights (older gang war fights, from before wins were noted, are left out).
-    var c = pd.checks.filter(function (x) { return x.k !== "gangwar" || x.w === true; });
+    var c = pd.checks.filter(function (x) { return x.w !== false && (x.k !== "gangwar" || x.w === true); });
     var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
-    if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after your fights (gang war: wins only). Nothing to show yet.</div>" + policeFamHtml(s); }
+    if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win. Nothing to show yet.</div>" + policeFamHtml(s); }
     h = h.replace("</span></div>", "</span>" + policeMoreBtn(s) + "</div>");
     var list = "<table class='mq pol'><thead><tr><th>After</th><th>Fights</th><th>Police</th><th>SWAT</th></tr></thead><tbody>", cards = [];
     var rows = {}, order = ["gangwar", "duel", "mission", "survival", "wanted"];
@@ -4667,7 +4704,7 @@ function reporter() {
     });
     order.concat(Object.keys(rows).filter(function (k) { return order.indexOf(k) < 0; })).forEach(function (k) {
       var r = rows[k]; if (!r) { return; }
-      if (k === "gangwar" || k === "duel" || k === "mission") { cards.push({ label: r.label, short: k === "gangwar" ? "Gang war" : r.label, n: r.n, p: r.p, w: r.w }); }
+      cards.push({ label: r.label, short: k === "gangwar" ? "Gang war" : r.label, n: r.n, p: r.p, w: r.w });
       list += "<tr><td>" + esc(r.label) + "</td><td>" + r.n + "</td><td>" + oddsText(r.p, r.n) + "</td><td>" + oddsText(r.w, r.n) + "</td></tr>";
     });
     list += "<tr style='font-weight:700'><td><b>All fights</b></td><td>" + n + "</td><td>" + oddsText(pol, n) + "</td><td>" + oddsText(swat, n) + "</td></tr></tbody></table>";
@@ -4687,7 +4724,7 @@ function reporter() {
       h += "<div class='mqnote'>" + Object.keys(out).sort().map(function (k) { return esc(k) + " ×" + out[k]; }).join(" · ")
         + "<br><b>Mission XP boost</b>: " + oddsText(xp, n) + " fights</div>";
     }
-    return h + "<div class='mqnote'>Counting since " + shortDay(pd.since) + ". 1 in N per fight, with the likely range in brackets; it gets sharper with every police or SWAT that shows up (20–30 make a solid number).</div>" + policeFamHtml(s);
+    return h + "<div class='mqnote'>Counting since " + shortDay(pd.since) + ". 1 in N per won fight, with the likely range in brackets; it gets sharper with every police or SWAT that shows up (20–30 make a solid number).</div>" + policeFamHtml(s);
   }
 
   // ===== Personal: duel scan =====
