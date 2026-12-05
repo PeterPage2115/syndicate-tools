@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.0
+// @version      2.62.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.0";
+  var VERSION = "2.62.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.1": [
+      "Removed the Most Wanted poster and the threat radar."
+    ],
     "2.62.0": [
       "Family Panel: a ⚔️ Duels tab (scan around your rank, win % and honor per fight, damage, stat advice) in place of Damage.",
       "Family Panel: Counselors see their rank in the panel and get a 🏴 War tab with our wars, the target scan, gear checks and Attack now.",
@@ -1000,8 +1003,6 @@ function reporter() {
     fxWin: ["Clean work, everyone. Nobody saw anything.", "Drinks at the bakery. Don't bring the receipts.", "Another one for the wall.", "Well done. Nonna made extra.", "That's how it's done. Take notes, other families.", "Tell your friends. Actually, don't."],
     fxLoss: ["Heads up. We'll remember this one.", "Tough one. Regroup, gear up, go again.", "Not our night. There's always another night.", "Eat something. Then we plan.", "Nobody's mad. Well. Somebody's mad.", "Write the name in the little black book."],
     tickJoke: ["Police baffled.", "Sources say it was the grinding.", "Nobody saw a thing.", "The family denies everything.", "Nonna is proud.", "More at eleven.", "The mayor declined to comment.", "Vinnie says the numbers check out.", "Witnesses have stopped talking.", "Stay tuned."],
-    posterReward: ["The eternal respect of the family", "One slightly better cannoli", "Bragging rights until next Monday", "A seat at the big table", "Nonna's approval, which is priceless", "Whatever is in Vinnie's envelope"],
-    posterLine: ["🤠 **MOST WANTED this week:** {who}, wanted for **{ap} activity**. Approach with caution.", "🤠 The sheriff has spoken: {who} is **Most Wanted** with **{ap} activity**.", "🤠 **WANTED:** {who}, last seen grinding **{ap} activity** in one week. Do not attempt to keep up.", "🤠 New poster on the saloon wall: {who}, **{ap} activity**. The family salutes you."],
 
     don1: [
       "💰 {who} donated **{gold} gold** to the family treasury. Thank you! 🙏",
@@ -6097,7 +6098,7 @@ function reporter() {
       + (lvError ? "<div class='st bad'>Couldn't post a level milestone: " + esc(lvError) + ". Trying again in a few minutes.</div>" : "")
       + (apError ? "<div class='st bad'>Couldn't post an activity shout-out: " + esc(apError) + ". Trying again in a few minutes.</div>" : "")
       + Object.keys(fails).map(function (k) {
-        return "<div class='st bad'>Couldn't post " + ({ streak: "a streak shout-out", famlv: "the family level-up", month: "the monthly awards", alerts: "a family alert", planner: "the war planner", recruits: "the recruit list", boost: "a boost reminder", boostfam: "the boost news", debrief: "the war debrief", attendance: "the war attendance", evening: "the evening reminder", newday: "the new day post", welcome: "a welcome", anniv: "an anniversary shout-out", almost: "the almost-there post", recruitalert: "the new-recruit alert", ranks: "the rank suggestions", record: "the new-record shout-out", version: "the update notes", autoattack: "an auto-attack note", gamecheck: "the game update alarm", poster: "the Most Wanted poster", overtake: "an honor rank post", rush: "the level-rush shout-out", donation: "a donation shout-out", autoboost: "an auto-renew note" }[k] || k)
+        return "<div class='st bad'>Couldn't post " + ({ streak: "a streak shout-out", famlv: "the family level-up", month: "the monthly awards", alerts: "a family alert", planner: "the war planner", recruits: "the recruit list", boost: "a boost reminder", boostfam: "the boost news", debrief: "the war debrief", attendance: "the war attendance", evening: "the evening reminder", newday: "the new day post", welcome: "a welcome", anniv: "an anniversary shout-out", almost: "the almost-there post", recruitalert: "the new-recruit alert", ranks: "the rank suggestions", record: "the new-record shout-out", version: "the update notes", autoattack: "an auto-attack note", gamecheck: "the game update alarm", overtake: "an honor rank post", rush: "the level-rush shout-out", donation: "a donation shout-out", autoboost: "an auto-renew note" }[k] || k)
           + ": " + esc(fails[k]) + ". Trying again in a few minutes.</div>";
       }).join("")
       + (s.webhook && s.gameCheck && Object.keys(s.gameCheck.broken || {}).length ? "<div class='st bad'>🚨 Not working since a game update: " + esc(Object.keys(s.gameCheck.broken).join(", ")) + ".</div>" : "")
@@ -6378,7 +6379,6 @@ function reporter() {
       }).join("") + "</span><span class='seg'>" + [["best", "Best target"], ["win", "Win %"], ["free", "Free soonest"]].map(function (o) {
         return "<button type='button' data-psort='" + o[0] + "' class='" + (v.sort === o[0] ? "on" : "") + "'>" + o[1] + "</button>";
       }).join("") + "</span></div>";
-      h += radarHtml(s, all);
       h += "<table><thead><tr><th>#</th><th>Family</th><th>Lv</th><th title='Members'>Mem</th><th title='Average member level'>Avg</th><th title='Average level of their top 5'>Top 5</th><th>Honor</th>"
         + "<th title='Win chance. A rough guess from levels until " + LEARN_MIN + " of our wars are logged, then learned from our results.'>Win %</th></tr></thead><tbody>";
       if (!rows.length) { h += "<tr><td colspan='8' style='text-align:center'>No families " + (v.show === "ready" ? "ready to attack right now." : v.show === "busy" ? "under attack right now." : "found in our window.") + "</td></tr>"; }
@@ -6762,8 +6762,8 @@ function reporter() {
 
   // ===== Extras: effects, sounds and the voice =====
   // Just for fun, each with a switch per PC in the panel's Extras (s.fx = {name: true or false}). The voice starts switched off, since a
-  // talking panel shouldn't surprise anyone; the rest starts on. Nothing here posts to Discord except the Most Wanted poster.
-  var FX_ON = { popMission: false, popGang: false, sound: true, voice: false, voiceRemind: true, alert: true, warfx: true, fireworks: true, ticker: true, radar: true, poster: true };
+  // talking panel shouldn't surprise anyone; the rest starts on. Nothing here posts to Discord.
+  var FX_ON = { popMission: false, popGang: false, sound: true, voice: false, voiceRemind: true, alert: true, warfx: true, fireworks: true, ticker: true };
   var showExtras = false, fxQueue = [], fxActive = null, fxStyleEl = null;
   function fxOn(s, k) { return s.fx && typeof s.fx[k] === "boolean" ? s.fx[k] : FX_ON[k]; }
   function fxStyle() {
@@ -6796,12 +6796,11 @@ function reporter() {
     + "#syn-fx .frain.r2{opacity:.14;animation-duration:.95s;background-size:100%;transform:scaleX(-1)}"
     + "#syn-fx.lose .fstamp{color:#c9c4c4;text-shadow:0 3px 0 #000,0 0 24px rgba(255,40,60,.5);animation:synfFall 1.2s cubic-bezier(.3,.7,.2,1) .25s both}"
     + "#syn-fx.lose .fcrest{filter:grayscale(1) brightness(.55);animation:synfFlick 1.8s linear .1s both}"
-    // Fireworks and poster
+    // Fireworks
     + "#syn-fx.fw{background:radial-gradient(circle at 50% 42%,rgba(0,0,0,.62),rgba(0,0,0,.2) 72%);pointer-events:none;cursor:default}#syn-fx.fw .fstamp{color:#ffe08a;text-shadow:0 3px 0 rgba(0,0,0,.7),0 0 26px rgba(255,190,60,.85);font-size:50px;animation:synfPop 3.3s cubic-bezier(.2,1,.3,1) both}#syn-fx.fw .fsub{font:700 14px/1.3 ui-monospace,Consolas,monospace;letter-spacing:.14em;color:#fff;text-shadow:0 2px 4px #000;animation:synfPop 3.3s cubic-bezier(.2,1,.3,1) .08s both}"
-    + "#syn-fx.posterview{background:rgba(5,4,3,.92)}#syn-fx.posterview img{max-width:100%;max-height:92%;box-shadow:0 8px 30px #000;animation:synfRise .5s cubic-bezier(.16,1,.3,1) both}"
     // Secret code
     + "#syn-matrix{position:fixed;inset:0;z-index:2147483647;cursor:pointer;background:#000;animation:synfIn .5s ease-out both}#syn-matrix canvas{position:absolute;inset:0;width:100%;height:100%}#syn-matrix div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;pointer-events:none;font:700 15px ui-monospace,Consolas,monospace;letter-spacing:.42em;color:#d8ffe0;text-shadow:0 0 12px #2bff66;animation:synfIn 1.2s ease-out 1.6s both}#syn-matrix img{height:38vh;filter:drop-shadow(0 0 22px #2bff66)}"
-    // Red Alert, ticker and radar (the panel's own styles only apply inside it)
+    // Red Alert and ticker (the panel's own styles only apply inside it)
     + "#syn-activity-panel.redalert{border-color:#ff2d3f!important;animation:synfRed 1.3s ease-in-out infinite}"
     + "#syn-activity-panel .rabar{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:7px 10px;border-radius:6px;color:#fff;font:700 12px/1.25 system-ui,sans-serif;letter-spacing:.04em;background:repeating-linear-gradient(-45deg,#8d0f1c 0 12px,#b5152a 12px 24px);background-size:34px 34px;animation:synfHaz 1s linear infinite}"
     + "#syn-activity-panel .rabar .ratxt{flex:1;min-width:0}#syn-activity-panel .rabar small{display:block;font-weight:600;opacity:.92}#syn-activity-panel .rabar .raleft{font:700 21px/1 ui-monospace,Consolas,monospace;text-shadow:0 0 8px #ff8a95}"
@@ -6809,10 +6808,6 @@ function reporter() {
     + "#syn-ticker{position:fixed;z-index:2147483647;height:24px;overflow:hidden;display:flex;align-items:stretch;background:#07090f;border-top:1px solid rgba(255,255,255,.14);font:600 12px/24px system-ui,sans-serif;color:#e9edf5;white-space:nowrap}"
     + "#syn-ticker b{flex:none;position:relative;z-index:1;padding:0 9px;background:#d3142a;color:#fff;font-size:10.5px;letter-spacing:.1em}"
     + "#syn-ticker .tkw{flex:1;overflow:hidden;position:relative}#syn-ticker .tkt{position:absolute;left:0;top:0;will-change:transform;animation:synfTick var(--tk) linear both}#syn-ticker:hover .tkt{animation-play-state:paused}"
-    + "#syn-activity-panel .radar{position:relative;width:min(100%,260px);aspect-ratio:1;margin:10px auto 4px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.04),rgba(0,0,0,.35));box-shadow:inset 0 0 0 1px var(--strong)}"
-    + "#syn-activity-panel .radar .rsw{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 72%,color-mix(in srgb,var(--accent) 48%,transparent) 100%);will-change:transform;animation:synfSpin 4s linear infinite;pointer-events:none}"
-    + "#syn-activity-panel .radar svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#syn-activity-panel .radar .rb{animation:synfBlink 1.4s ease-in-out infinite}"
-    + "#syn-activity-panel .radar img{position:absolute;left:50%;top:50%;height:13%;transform:translate(-50%,-50%);opacity:.8;pointer-events:none}"
     + "#syn-activity-panel .xrow{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}#syn-activity-panel .xrow .xn{flex:1;min-width:120px;font-size:12px}#syn-activity-panel .xrow select{max-width:100%;font-size:12px}"
     + "@keyframes synfIn{from{opacity:0}to{opacity:1}}@keyframes synfOut{to{opacity:0}}@keyframes synfSpin{to{transform:rotate(360deg)}}"
     + "@keyframes synfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}"
@@ -7324,20 +7319,6 @@ function reporter() {
     return (alertNow(s) ? " redalert" : "") + (fxOn(s, "ticker") && !s.min ? " hasticker" : "");
   }
 
-  // ----- Threat radar in the War planner: the stronger a family, the closer to the middle and the bigger; ones you can attack now blink. -----
-  function radarHtml(s, list) {
-    if (!fxOn(s, "radar") || !list.length) { return ""; }
-    var dots = list.slice().sort(function (a, b) { return a.rank - b.rank; }).map(function (t, i) {
-      var c = t.ratio ? chance(s, t.ratio) : null, a = i * 137.5 * Math.PI / 180, r = 16 + 82 * Math.max(0, Math.min(1, (c == null ? 50 : c) / 100));
-      var col = t.busy ? "#7b8494" : c == null ? "#c8ccd4" : c >= 70 ? "#6fe07a" : c >= 40 ? "#ffd166" : "#ff5c6c", size = t.ratio ? Math.max(2.6, Math.min(7.5, 3.6 / t.ratio)) : 3.5;
-      return "<circle class='" + (t.busy ? "" : "rb") + "' style='animation-delay:" + (-i * 0.31).toFixed(2) + "s' cx='" + (120 + Math.cos(a) * r).toFixed(1) + "' cy='" + (120 + Math.sin(a) * r).toFixed(1) + "' r='" + size.toFixed(1) + "' fill='" + col + "' stroke='rgba(0,0,0,.5)' stroke-width='.6'"
-        + " title='" + esc("#" + t.rank + " " + t.name + (c != null ? ": ~" + c + "% win" : "") + (t.busy ? " (not attackable now)" : "")) + "'/>";
-    }).join("");
-    var rings = [38, 68, 98].map(function (r) { return "<circle cx='120' cy='120' r='" + r + "' fill='none' stroke='currentColor' stroke-opacity='.2'/>"; }).join("");
-    return "<div class='radar'><div class='rsw' style='animation-delay:" + (-(Date.now() % 4000) / 1000).toFixed(2) + "s'></div><img alt='' src='" + INTRO_LOGO + "'><svg viewBox='0 0 240 240'>" + rings + "<path d='M120 16V224M16 120H224' stroke='currentColor' stroke-opacity='.12'/>" + dots + "</svg></div>"
-      + "<div class='st' style='text-align:center;margin-top:0'>Threat radar: closer to the middle is more dangerous. Blinking means attackable now.</div>";
-  }
-
   // ----- Breaking news along the panel's bottom edge, from the real numbers and the family's news. -----
   var tickerEl = null;
   function tickerItems(s) {
@@ -7382,112 +7363,6 @@ function reporter() {
     var width = w.clientWidth || 300;
     t.style.setProperty("--tkw", width + "px");
     t.style.setProperty("--tk", Math.max(8, (width + t.offsetWidth) / 62).toFixed(1) + "s");
-  }
-
-  // ----- Most Wanted: a poster of last week's most active member in the family chat, once a week (s.posterSent = the week's Monday). -----
-  function posterData(s, from, days) {
-    var h = s.hist || {}, byId = {}, list = last ? members(last.fam) : [];
-    list.forEach(function (m) { byId[m.id] = { m: m, ap: 0, full: 0, first: null, end: null }; });
-    for (var i = 0; i < days; i++) {
-      var r = h[dayKey(from + i * DAY)];
-      if (!r) { continue; }
-      Object.keys(r).forEach(function (id) { var b = byId[id]; if (!b) { return; } b.ap += r[id].ap; if (r[id].ap >= FULL) { b.full++; } if (!b.first) { b.first = r[id]; } b.end = r[id]; });
-    }
-    var top = Object.keys(byId).map(function (id) { return byId[id]; }).sort(function (a, b) { return b.ap - a.ap; })[0];
-    if (!top || !top.ap) { return null; }
-    return { m: top.m, ap: top.ap, full: top.full, days: days, gain: top.first && top.end ? top.end.lv - top.first.lv : 0, from: from, family: last.fam.name || "The Family" };
-  }
-  function drawPoster(d) {
-    var cv = document.createElement("canvas"), W = cv.width = 720, H = cv.height = 1020, c = cv.getContext("2d");
-    function fit(text, y, font, size, min, width, color) {
-      var px = size;
-      do { c.font = font.replace("#", px); px -= 2; } while (c.measureText(text).width > width && px > min);
-      c.fillStyle = color || "#2c1a0c"; c.textAlign = "center"; c.fillText(text, W / 2, y);
-    }
-    function rule(y) { c.fillStyle = "#2c1a0c"; c.fillRect(70, y, W - 140, 3); c.fillRect(70, y + 6, W - 140, 1); }
-    var bg = c.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 680);
-    bg.addColorStop(0, "#efdcae"); bg.addColorStop(0.65, "#dcc07f"); bg.addColorStop(1, "#a97f42");
-    c.fillStyle = bg; c.fillRect(0, 0, W, H);
-    for (var i = 0; i < 5200; i++) { c.fillStyle = "rgba(70,40,10," + (Math.random() * 0.1).toFixed(3) + ")"; c.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2.2, 1 + Math.random() * 2.2); }
-    for (var k = 0; k < 7; k++) { // old stains
-      var x = Math.random() * W, y = Math.random() * H, rr = 30 + Math.random() * 90, st = c.createRadialGradient(x, y, rr * 0.2, x, y, rr);
-      st.addColorStop(0, "rgba(110,70,25,.0)"); st.addColorStop(0.85, "rgba(110,70,25,.12)"); st.addColorStop(1, "rgba(110,70,25,0)");
-      c.fillStyle = st; c.fillRect(x - rr, y - rr, rr * 2, rr * 2);
-    }
-    c.strokeStyle = "#2c1a0c"; c.lineWidth = 5; c.strokeRect(26, 26, W - 52, H - 52); c.lineWidth = 1.5; c.strokeRect(36, 36, W - 72, H - 72);
-    c.textBaseline = "alphabetic";
-    fit("WANTED", 178, "400 #px Impact,'Arial Black',sans-serif", 176, 90, W - 120);
-    fit("FOR EXCESSIVE ACTIVITY", 228, "700 #px Georgia,serif", 31, 18, W - 130);
-    rule(248);
-    return new Promise(function (resolve) {
-      var img = new Image();
-      img.onload = img.onerror = function () {
-        // The portrait frame, with the family's crest for a mugshot.
-        var fx = 160, fy = 270, fw = 400, fh = 360, ph = c.createRadialGradient(W / 2, fy + fh / 2, 40, W / 2, fy + fh / 2, 300);
-        ph.addColorStop(0, "#3b2a18"); ph.addColorStop(1, "#120c07");
-        c.fillStyle = ph; c.fillRect(fx, fy, fw, fh);
-        c.strokeStyle = "#2c1a0c"; c.lineWidth = 6; c.strokeRect(fx, fy, fw, fh);
-        if (img.width) { var ih = 318, iw = img.width * ih / img.height; c.drawImage(img, W / 2 - iw / 2, fy + (fh - ih) / 2, iw, ih); }
-        fit(String(d.m.name).toUpperCase(), 712, "400 #px Impact,'Arial Black',sans-serif", 74, 30, W - 130);
-        rule(734);
-        fit(fxNum(d.ap) + " ACTIVITY IN " + d.days + " DAY" + (d.days === 1 ? "" : "S"), 782, "700 #px Georgia,serif", 34, 18, W - 130);
-        fit(d.full + " DAYS AT 100" + (d.gain > 0 ? "  ·  +" + d.gain + " LEVEL" + (d.gain === 1 ? "" : "S") : "") + "  ·  LEVEL " + d.m.level + (d.m.pos ? "  ·  HONOR #" + d.m.pos : ""), 822, "700 #px Georgia,serif", 24, 14, W - 130);
-        rule(842);
-        fit("REWARD", 886, "400 #px Impact,'Arial Black',sans-serif", 38, 20, W - 130);
-        fit(d.reward, 926, "italic 700 #px Georgia,serif", 25, 13, W - 120);
-        fit(String(d.family).toUpperCase() + "  ·  " + shortDay(d.from) + " – " + shortDay(d.from + (d.days - 1) * DAY), 972, "700 #px Georgia,serif", 16, 10, W - 130, "#4a3018");
-        resolve(cv);
-      };
-      img.src = INTRO_LOGO;
-    });
-  }
-  function posterFor(s) { // last full week; by hand with no history for that, the week so far
-    var mid = dayStart(Date.now()), ws = weekStart(mid), d = posterData(s, ws - 7 * DAY, 7) || (mid > ws ? posterData(s, ws, (mid - ws) / DAY) : null);
-    if (d) { d.reward = say("posterReward"); }
-    return d;
-  }
-  function sendPoster(d, s, undo) {
-    return drawPoster(d).then(function (cv) {
-      return new Promise(function (r) { cv.toBlob(r, "image/png"); });
-    }).then(function (blob) {
-      var fd = new FormData(), users = [];
-      fd.append("payload_json", JSON.stringify(face({ username: say("asFamily"), allowed_mentions: { parse: [], users: [] }, content: say("posterLine", { who: who(s, d.m, users), ap: fxNum(d.ap) }) }, s.lvHook)));
-      fd.append("files[0]", blob, "most-wanted.png");
-      busy.poster = true;
-      return fetch(s.lvHook + "?wait=true", { method: "POST", body: fd }).then(function (r) {
-        if (!r.ok) { throw new Error("Discord said " + r.status); }
-        delete fails.poster;
-      });
-    }).catch(function (e) {
-      if (undo) { undo(); }
-      fails.poster = String(e && e.message || e); retryOf.poster = Date.now() + RETRY;
-    }).then(function () { busy.poster = false; redraw(); });
-  }
-  function autoPoster() {
-    var s = load(), mid = dayStart(Date.now()), week = dayKey(weekStart(mid) - 7 * DAY);
-    if (!s.lvHook || !fxOn(s, "poster") || !last || last.at < mid + GRACE || s.posterSent === week || !canPost("poster")) { return; }
-    var was = s.posterSent;
-    s.posterSent = week; save(s); // saved first, so a second game tab leaves it
-    if (!was) { return; } // the first week after updating stays quiet
-    var d = posterData(s, weekStart(mid) - 7 * DAY, 7);
-    if (!d) { return; }
-    d.reward = say("posterReward");
-    sendPoster(d, s, function () { var n = load(); n.posterSent = was; save(n); });
-  }
-  function previewPoster() {
-    var d = posterFor(load());
-    if (!d) { alert("There's no saved activity to make a poster from yet."); return; }
-    drawPoster(d).then(function (cv) {
-      if (fxActive) { fxActive.close(); }
-      fxStage("posterview", "<div class='fin'><img alt='Most Wanted' src='" + cv.toDataURL("image/png") + "'></div><div class='fhint'>CLICK TO CLOSE</div>", 30000);
-    });
-  }
-  function postPosterNow() {
-    var s = load(), d = posterFor(s);
-    if (!s.lvHook) { return; }
-    if (!d) { alert("There's no saved activity to make a poster from yet."); return; }
-    if (!confirm("Post the Most Wanted poster of " + d.m.name + " in the family chat?")) { return; }
-    sendPoster(d, s).then(function () { if (!fails.poster) { alert("Posted to the family chat."); } });
   }
 
   // ----- The secret code: up up down down left right left right B A. -----
@@ -7596,9 +7471,7 @@ function reporter() {
       + row("alert", "🚨 Red Alert", "In the last 15 minutes before a battle the panel pulses red, with a countdown and one alarm.", test("alert", "Test"))
       + row("warfx", "🏆 Victory and defeat screens", "A cinematic with the MVP, the first time you look after a war has ended.", test("win", "Win") + test("lose", "Loss"))
       + row("fireworks", "🎆 Level-up fireworks", "When you, or the family, go up a level.", test("fireworks", "Test"))
-      + row("ticker", "📰 News ticker", "Breaking news from the real numbers along the bottom of the panel. Hover to pause it.")
-      + row("radar", "📡 Threat radar", "A radar of the scanned families at the top of the War planner.");
-    if (s.lvHook) { h += row("poster", "🤠 Most Wanted poster", "Last week's most active member, in the family chat every Monday.", test("posterview", "Preview") + test("postersend", "Post now")); }
+      + row("ticker", "📰 News ticker", "Breaking news from the real numbers along the bottom of the panel. Hover to pause it.");
     return h + "</div>";
   }
   function fxTest(k) {
@@ -7616,13 +7489,11 @@ function reporter() {
       return;
     }
     if (k === "fireworks") { if (fxActive) { fxActive.close(); } playFireworks("LEVEL UP", name.toUpperCase()); return; }
-    if (k === "posterview") { previewPoster(); return; }
-    if (k === "postersend") { postPosterNow(); }
   }
   // Runs on every tick. Big moments wait until someone can see them.
   function fxTick() {
     try {
-      checkVoice(); checkReminders(); checkLevels(); checkWarFx(); checkAlert(); autoPoster(); checkPopups();
+      checkVoice(); checkReminders(); checkLevels(); checkWarFx(); checkAlert(); checkPopups();
       if (fxQueue.length && !document.hidden && box && document.body.contains(box) && !box.classList.contains("min") && !introStop && !fxActive) { fxQueue.shift()(); }
     } catch (e) {}
     syncTicker();
