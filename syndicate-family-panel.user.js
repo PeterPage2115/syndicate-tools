@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.62.5
+// @version      2.62.6
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.5";
+  var VERSION = "2.62.6";
   var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
@@ -1475,7 +1475,7 @@ function reporter() {
   // Walks the player ranking around your place, loads each opponent the way the game's own compare screen does, and plays many
   // simulated fights with the game's fight rules (fightEngine) to get a win chance. Only reads: a fight is only ever started by you, in the game.
   // The real fight's dice are the server's, so this is a chance, not a prediction. Last scan: s.duelScan = {at, myRank, rows}.
-  var DUEL_SIMS = 200, DUEL_RANGES = [25, 50, 100], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
+  var DUEL_SIMS = 200, DUEL_RANGES = [10, 25, 50], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
   // The game's fight rules. Since the game update of Nov 2026 the game works fights out on its server, so these are a copy of its own
   // fight code (as it was on Nov 6, with the class balance patch of Dec 2: Bully dodge 9.1% → 7%, and a vest's damage reduction now
   // multiplies with the class's own instead of adding to it) and its dice. Your stats, items and weapon still come from the game's current files (dep), and

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.5
+// @version      2.62.6
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.5";
+  var VERSION = "2.62.6";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.6": [
+      "Duels scan sizes: 10, 25 and 50 (the 100 scan is gone), both panels."
+    ],
     "2.62.5": [
       "Family Panel channel: a change note for the family members in the duel scan."
     ],
@@ -3962,6 +3965,7 @@ function reporter() {
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
       + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" },
+    "2.62.6": { text: "• ⚔️ **Duels tab**: a quick **10** scan (10 places above you, 5 below), next to 25 and 50. The 100 scan is gone.", img: "notes/2.62.6.png" },
     "2.62.5": { text: "• 🎩 **Duels tab**: family members now show up in the scan too, marked 🎩. Press *Scan again* to see them.", img: "notes/2.62.5.png" }
   };
   var NOTES_RAW = "https://raw.githubusercontent.com/albidzn/syndicate-tools/main/";
@@ -4798,7 +4802,7 @@ function reporter() {
   // Walks the player ranking around your place, loads each opponent the way the game's own compare screen does, and plays many
   // simulated fights with the game's fight rules (fightEngine) to get a win chance. Only reads: a fight is only ever started by you, in the game.
   // The real fight's dice are the server's, so this is a chance, not a prediction. Last scan: s.duelScan = {at, myRank, rows}.
-  var DUEL_SIMS = 200, DUEL_RANGES = [25, 50, 100], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
+  var DUEL_SIMS = 200, DUEL_RANGES = [10, 25, 50], DUEL_FAIL_MAX = 5, duelRange = 50, duelFilter = 70, duelState = null, duelKit = null;
   // The game's fight rules. Since the game update of Nov 2026 the game works fights out on its server, so these are a copy of its own
   // fight code (as it was on Nov 6, with the class balance patch of Dec 2: Bully dodge 9.1% → 7%, and a vest's damage reduction now
   // multiplies with the class's own instead of adding to it) and its dice. Your stats, items and weapon still come from the game's current files (dep), and
