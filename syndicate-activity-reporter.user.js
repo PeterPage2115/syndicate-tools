@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.65.2
+// @version      2.65.3
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.65.2";
+  var VERSION = "2.65.3";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.65.3": [
+      "The account chip at the top shows your family rank (Godfather, Counselor, Capo, Soldier) in the leader panel too, like the member panel already does."
+    ],
     "2.65.2": [
       "Family card gear check is on in the member panel for Counselors (like their War tab). Other members see the card without it."
     ],
@@ -6271,7 +6274,7 @@ function reporter() {
     if (MEMBER) { area = "personal"; }
     html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
-    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (MEMBER && myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
+    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
       + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
