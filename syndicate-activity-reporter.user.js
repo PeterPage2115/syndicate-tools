@@ -4175,7 +4175,9 @@ function reporter() {
     + "#ID.compact table{font-size:12px}#ID.compact td,#ID.compact th{padding:3px 4px}#ID.compact table.mem tr[data-mid] td:first-child,#ID.compact table.mem th:first-child{display:none}#ID.compact table.mem tr[data-mid] td:nth-child(6),#ID.compact table.mem th:nth-child(6){display:none}#ID.compact .stats.five .stat b{font-size:16px}#ID.compact .stats.five .stat{padding:5px 4px}#ID.compact .stat span{font-size:9.5px}#ID.compact .top .seg button{padding:4px 5px;font-size:10px}"
     + "#ID.min .top{flex-wrap:wrap}#ID .mc{display:inline-flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap;color:var(--muted);cursor:help}#ID .mc b{color:var(--accent);font-weight:700}#ID .mc.warn,#ID .mc.warn b{color:#e8c46a}#ID .mc i{display:inline-flex;font-style:normal}#ID .mc svg{width:12px;height:12px}#ID .minbtn{display:inline-flex;gap:4px;margin-left:auto}"
     + "#ID .top .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-    + "#ID .acct{flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}#ID .acct small{font-size:10.5px;opacity:.85}"
+    // The account chip gives way first when the top bar is full, so the Personal / Family switch and the buttons always show whole.
+    + "#ID .top .seg.area,#ID .top>button{flex:none}"
+    + "#ID .acct{flex:0 1 auto;min-width:24px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted);padding:2px 7px;border:1px solid var(--strong);border-radius:10px}#ID .acct small{font-size:10.5px;opacity:.85}"
     + "#ID .dc{display:inline-flex;color:#8f9bff;cursor:help}#ID .dc.no{color:var(--muted);opacity:.35}"
     + "#ID .tag{font-size:10px;line-height:1.5;padding:0 6px;border-radius:9px;white-space:nowrap;cursor:help}#ID .tag.good{background:rgba(107,177,51,.18);color:#93d36d}#ID .tag.mid{background:rgba(232,196,106,.16);color:#e8c46a}"
     + "#ID .tag.bad{background:rgba(255,138,138,.16);color:#ff8a8a}#ID .tag.new{background:rgba(77,178,255,.18);color:#7cc4ff}"
@@ -6274,7 +6276,7 @@ function reporter() {
     if (MEMBER) { area = "personal"; }
     html += "<div class='top' title='" + DRAG_TIP + "'>" + (MEMBER ? "<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>" : "<span class='seg area'>" + [["personal", "👤 Personal"], ["family", "👨‍👩‍👦 Family"]].map(function (o) {
       return "<button type='button' data-area='" + o[0] + "'" + (area === o[0] ? " class='on'" : "") + ">" + o[1] + "</button>";
-    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
+    }).join("") + "</span>") + (ACCT_NAME ? "<span class='acct' title='" + esc(ACCT_NAME) + ": the account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
       + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
