@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.7
+// @version      2.63.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.7";
+  var VERSION = "2.63.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.63.0": [
+      "Player card: open a player's profile (or the fight screen for them) and a small card shows your win chance against them, the honor if you win or lose, your attacks on them today, the free attack and your past fights with them. Information only, no fight button. Drag it by its title, × closes it for that player. Christmas look in the season. Leader panel only for now; members get it once it's tested."
+    ],
     "2.62.7": [
       "Police odds: fights saved before 2.60 (no result, won and lost mixed) no longer count, in the panel and in the family totals. Fix by PeterPage."
     ],
@@ -5802,6 +5805,104 @@ function reporter() {
     return h + damageHtml() + adviceHtml(s) + (MEMBER ? "" : learnHtml(s)) + "<div class='mqnote'>Scanned " + (age < 1 ? "just now" : age < 60 ? age + "m ago" : leftText(now - scan.at) + " ago") + (scan.partial ? ", some players couldn't be loaded" : "") + ". Win % is " + DUEL_SIMS + " simulated fights, using your consumables. A real fight can still go either way." + fightCheckNote(s) + "</div>";
   }
 
+  // ----- Player card: on a player's profile (or the game's fight screen for them) a small card shows your win chance against them,
+  // the honor, today's attacks on them and your past fights with them. Same opponent request and simulated fights as the Duels scan,
+  // one request per player, kept 10 minutes. Information only: no fight button, it never starts anything.
+  var PCARD_KEEP = 600000, pcardData = {}, pcardShut = "", pcardLastId = "", pcardEl = null, pcardShown = "";
+  var PCARD_CSS = "#syn-pcard{--bg:#1d1015;--fg:#f4e7ea;--muted:#b2939b;--line:#2d1820;--accent:#ff4b5c;position:fixed;z-index:2147483645;width:270px;background:var(--bg);color:var(--fg);"
+    + "font:13px/1.4 system-ui,sans-serif;border:2px solid var(--accent);border-radius:10px;padding:8px 10px 10px;box-shadow:0 10px 30px rgba(0,0,0,.5);text-align:left}"
+    + "#syn-pcard.miami{--bg:linear-gradient(180deg,#0e2430,#0a1820);--fg:#e4f5f6;--muted:#86aeb6;--line:#15333f;--accent:#22d3c5}"
+    + "#syn-pcard.hk{--bg:linear-gradient(180deg,#121637,#0b0e24);--fg:#e8eaff;--muted:#9097c6;--line:#1d2348;--accent:#4db2ff}"
+    + "#syn-pcard *{box-sizing:border-box}#syn-pcard .ph{display:flex;align-items:center;gap:6px;cursor:move;user-select:none;font-weight:700;margin-bottom:4px}"
+    + "#syn-pcard .ph span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#syn-pcard .ph button{all:unset;cursor:pointer;color:var(--muted);font-size:16px;padding:0 4px}"
+    + "#syn-pcard .ph button:hover{color:var(--fg)}#syn-pcard .pw{display:flex;align-items:baseline;gap:8px;margin:2px 0 6px}#syn-pcard .pw b{font-size:30px;line-height:1}"
+    + "#syn-pcard .hi{color:#93d36d}#syn-pcard .md{color:#e8c46a}#syn-pcard .lo{color:#ff8a8a}#syn-pcard .mu{color:var(--muted);font-size:11.5px}"
+    + "#syn-pcard .pr{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid var(--line)}#syn-pcard .pr>span:first-child{color:var(--muted);white-space:nowrap}#syn-pcard .pr>span:last-child{text-align:right}"
+    + "#syn-pcard.xmas{border-color:var(--rim);box-shadow:0 10px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,210,90,.3),0 0 22px rgba(255,60,70,.25);padding-top:20px;overflow:hidden;--xh:420px}"
+    + "#syn-pcard .xsnow{position:absolute;inset:0;z-index:0;pointer-events:none}#syn-pcard .xsnow i{position:absolute;top:-8px;border-radius:50%;background:var(--flake);opacity:.4;animation:xfall linear infinite}"
+    + "#syn-pcard>:not(.xsnow){position:relative;z-index:1}#syn-pcard.xmas .pr{border-top-color:rgba(255,210,90,.18)}"
+    + "@keyframes xfall{to{transform:translate(18px,var(--xh,600px))}}@keyframes xtw{from{opacity:.55}to{opacity:1}}"
+    + "@media (prefers-reduced-motion:reduce){#syn-pcard.xmas::before,#syn-pcard.xmas::after{animation:none}#syn-pcard .xsnow{display:none}}"
+    + "#syn-pcard img.cico{width:14px;height:14px;vertical-align:-2px;margin-right:3px}#syn-pcard .cdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}";
+  // In the Christmas season the card wears the panel's Christmas look: its colours and fairy lights are taken from the panel's own rules.
+  function pcardCss() {
+    var out = PCARD_CSS;
+    ["#ID.xmas.ny{", "#ID.xmas.miami{", "#ID.xmas.hk{", "#ID.xmas::before,#ID.xmas::after{", "#ID.xmas::before{", "#ID.xmas::after{"].forEach(function (head) {
+      var i = css.indexOf(head);
+      if (i >= 0) { out += css.slice(i, css.indexOf("}", i) + 1).replace(/#ID/g, "#syn-pcard"); }
+    });
+    return out;
+  }
+  function pcardId(path) { var m = path.match(/^\/game\/(?:player|duel\/compare)\/(\d+)$/); return m ? m[1] : ""; }
+  function pcardTick(path) {
+    var id = pcardId(path);
+    if (id !== pcardLastId) { pcardLastId = id; pcardShut = ""; }
+    if (id && !client) { findClient(); }
+    var me = id && client && duelMe();
+    if (!id || pcardShut === id || !me || String(me.id) === id) { pcardShow(""); return; }
+    var d = pcardData[id];
+    if (!d || !d.busy && Date.now() - d.at > PCARD_KEEP) { pcardLoad(id, me); d = pcardData[id]; }
+    pcardShow(pcardBody(id, me, d));
+  }
+  function pcardLoad(id, me) {
+    pcardData[id] = { busy: true, at: Date.now() };
+    duelTools().then(function (kit) {
+      return client.fetchQuery(kit.opponent({ data: { id: +id } })).then(function (foe) {
+        if (!foe) { throw new Error("this player couldn't be loaded"); }
+        duelFoes[id] = foe;
+        pcardData[id] = { at: Date.now(), foe: foe, win: duelWinChance(kit, duelMe() || me, foe) };
+      });
+    }).catch(function (e) { pcardData[id] = { at: Date.now(), error: String(e && e.message || e) }; }).then(function () { pcardTick(location.pathname.replace(/\/+$/, "")); });
+  }
+  function pcardBody(id, me, d) {
+    var s = load(), scan = s.duelScan, row = scan && scan.rows.filter(function (r) { return String(r.id) === id; })[0], foe = d.foe || {};
+    var name = foe.login || foe.name || row && row.name || "this player", ours = last && members(last.fam).some(function (m) { return String(m.id) === id; });
+    var h = "<div class='ph' data-pdrag><span>⚔️ You vs " + specIcon(foe.spec || row && row.spec) + esc(name) + (ours ? " <span title='In our family'>🎩</span>" : "") + "</span><button type='button' data-pclose title='Close for this player'>×</button></div>";
+    if (d.busy) { return h + "<div class='mu'>Working out your win chance…</div>"; }
+    if (d.error) { return h + "<div class='mu'>Couldn't work it out: " + esc(d.error) + ".</div>"; }
+    var cls = d.win >= 70 ? "hi" : d.win >= 50 ? "md" : "lo", n = function (v) { return v.toLocaleString("en-US"); };
+    h += "<div class='pw'><b class='" + cls + "'>" + d.win + "%</b><span class='mu'>win chance<br>" + DUEL_SIMS + " simulated fights, your gear and consumables</span></div>";
+    var model = honorModel(s), myH = +me.honor || scan && scan.myHonor || 0, foeH = +foe.honor || row && row.honor || 0, x = { honor: foeH };
+    var win = honorEstimate(model, x, myH), loss = honorLoss(model, x, myH);
+    h += "<div class='pr' title='An estimate from the rule found in real fights: usually within 1.5×, sometimes 2.4×.'><span>Honor</span><span>" + (win ? "<b class='hi'>+" + n(win) + "</b> if you win<br><span class='lo'>−" + n(loss) + "</span> if you lose" : "<span class='mu'>Not known yet. Run a Duels scan that includes them.</span>") + "</span></div>";
+    var cap = duelCap(me), used = attacksToday(s, id), cd = duelCooldown(), now = Date.now();
+    h += "<div class='pr'><span>Today</span><span>" + (used >= cap ? "<b class='lo'>" + used + "/" + cap + "</b> attacks, limit reached" : used + "/" + cap + " attacks") + (cd ? "<br>Free attack " + (cd > now ? "in <b>" + leftText(cd - now) + "</b>" : "<b class='hi'>ready</b>") : "") + "</span></div>";
+    var past = (s.duelLog || []).filter(function (l) { return String(l.did) === id && String(l.aid) === String(me.id) || String(l.aid) === id && String(l.did) === String(me.id); }).map(function (l) {
+      var mine = String(l.aid) === String(me.id);
+      return { won: mine ? l.won !== false : !l.won, honor: mine ? l.gain : l.dgain, when: l.when || l.at, mine: mine };
+    }).sort(function (a, b) { return b.when - a.when; });
+    if (past.length) {
+      var w = past.filter(function (p) { return p.won; }).length, p0 = past[0];
+      h += "<div class='pr'><span>Your fights</span><span><span class='hi'>" + w + " won</span> · <span class='lo'>" + (past.length - w) + " lost</span><br><span class='mu'>Last: " + (p0.won ? "won" : "lost") + (p0.mine ? "" : " (they attacked)")
+        + (p0.honor ? ", " + (p0.honor > 0 ? "+" : "−") + n(Math.abs(p0.honor)) + " honor" : "") + ", " + leftText(Math.max(60000, now - p0.when)) + " ago</span></span></div>";
+    }
+    return h;
+  }
+  function pcardShow(html) {
+    if (!html) { if (pcardEl) { pcardEl.remove(); pcardEl = null; } pcardShown = ""; return; }
+    var look = city() + (xmasOn() ? " xmas" : ""), s = load();
+    if (pcardEl && document.body.contains(pcardEl) && html + look + s.xmasSnow === pcardShown) { return; }
+    pcardShown = html + look + s.xmasSnow;
+    if (!pcardEl || !document.body.contains(pcardEl)) {
+      if (!document.getElementById("syn-pcard-css")) { var st = document.createElement("style"); st.id = "syn-pcard-css"; st.textContent = pcardCss(); document.head.appendChild(st); }
+      pcardEl = document.createElement("div"); pcardEl.id = "syn-pcard";
+      var pos = {}; try { pos = JSON.parse(localStorage.getItem("syn-pcard-pos") || "{}"); } catch (e) {}
+      pcardEl.style.left = Math.max(0, Math.min(innerWidth - 280, pos.x != null ? pos.x : 16)) + "px";
+      pcardEl.style.top = Math.max(0, Math.min(innerHeight - 120, pos.y != null ? pos.y : innerHeight - 330)) + "px";
+      pcardEl.addEventListener("click", function (e) { if (e.target.closest("[data-pclose]")) { pcardShut = pcardLastId; pcardShow(""); } });
+      pcardEl.addEventListener("mousedown", function (e) {
+        if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }
+        var r = pcardEl.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        var move = function (ev) { pcardEl.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + "px"; pcardEl.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + "px"; };
+        var up = function () { removeEventListener("mousemove", move); removeEventListener("mouseup", up); try { localStorage.setItem("syn-pcard-pos", JSON.stringify({ x: parseInt(pcardEl.style.left, 10), y: parseInt(pcardEl.style.top, 10) })); } catch (e2) {} };
+        addEventListener("mousemove", move); addEventListener("mouseup", up); e.preventDefault();
+      });
+      document.body.appendChild(pcardEl);
+    }
+    pcardEl.className = look;
+    pcardEl.innerHTML = xmasSnowHtml(s) + html; // the snow follows the panel's ❄️ switch
+  }
+
   // Away (vacation): s.away = {id: start of the last away game day}. Set per PC from the 🏖️ button; expired entries are ignored.
   function awayUntil(s, id) { var u = s.away && s.away[id]; return u && u >= dayStart(Date.now()) ? u : 0; }
   function setAway(id) {
@@ -7791,6 +7892,7 @@ function reporter() {
     checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     policeWatch();
     policeShareTick();
+    if (!MEMBER) { pcardTick(path); } // the player card shows on profiles even with the panel closed (leader panel only until it's tested)
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
@@ -7811,5 +7913,6 @@ function reporter() {
   var resizeTimer = 0;
   window.addEventListener("resize", function () { place(); slideGangMap(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes
   setInterval(tick, 3000);
+  if (!MEMBER) { setInterval(function () { var p = location.pathname.replace(/\/+$/, ""); if (pcardId(p) !== pcardLastId) { pcardTick(p); } }, 500); } // the player card comes up quickly on a new profile
   tick();
 }
