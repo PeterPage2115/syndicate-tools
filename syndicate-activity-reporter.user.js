@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.65.1
+// @version      2.65.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.65.1";
+  var VERSION = "2.65.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.65.2": [
+      "Family card gear check is on in the member panel for Counselors (like their War tab). Other members see the card without it."
+    ],
     "2.65.1": [
       "Family card: the gear check's progress fits its box now (\"12 / 41 fighters\", then \"Playing 40%\", with a small bar). Hover for the full step. Leader panel only."
     ],
@@ -3986,6 +3989,7 @@ function reporter() {
   // only versions that changed the member panel have a note here. img: a picture in the repo's notes folder.
   // s.panelNote = the newest note posted from this PC. The first time, only the newest note goes out; after that, every newer one.
   var MEMBER_NOTES = {
+    "2.65.2": { text: "• 🏴 **Family card**, for Counselors: a new **With gear** box. Press 🔍 Check and it loads everyone in both families with their real gear (about a second each) and plays the war out, then shows our win chance and how many we'd lose.", img: "notes/2.65.2.png" },
     "2.64.1": { text: "• 🏴 **Family card**: open another family's page and a strip shows our **war chance** against them, their strength and levels next to ours, whether they can be **attacked right now** (or when they're free) and our past wars with them. Just information, nothing gets declared.", img: "notes/2.64.1.png" },
     "2.63.2": { text: "• ⚔️ **Player card**: open anyone's profile in the game and a small card pops up with your **win chance** against them, the **honor** you'd win or lose, how many times you attacked them today and your past fights with them. Drag it where you like, × closes it.", img: "notes/2.63.2.png" },
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
@@ -5933,7 +5937,7 @@ function reporter() {
         function (e) { fcardData[fid] = { error: String(e && e.message || e), at: Date.now() }; }).then(function () { pcardTick(location.pathname.replace(/\/+$/, "")); });
       d = fcardData[fid];
     }
-    pcardShow(fcardBody(fid, d), MEMBER ? "wide" : "wide g7");
+    pcardShow(fcardBody(fid, d), MEMBER && !warTabOk() ? "wide" : "wide g7");
   }
   function fcardBody(fid, d) {
     var cell = function (label, body, tip) { return "<div class='pc'" + (tip ? " title='" + esc(tip) + "'" : "") + "><i>" + label + "</i>" + body + "</div>"; }, n = function (v) { return (+v || 0).toLocaleString("en-US"); };
@@ -5957,11 +5961,11 @@ function reporter() {
       + cell("Strength", "<b>" + ratio.toFixed(2) + "×</b><span class='mu'>us " + n(us.strength) + " · them " + n(them.strength) + "</span>", "Every member counts, weighed by level². Over 1× means we're stronger on paper.")
       + cell("Levels", "avg <b>" + them.avg + "</b> · top 5 <b>" + them.top5 + "</b><span class='mu'>us " + us.avg + " · " + us.top5 + "</span>", "Their average and top-5 level, ours below.")
       + cell("Status", st, stTip)
-      + (MEMBER ? "" : fcardGear(s, fid, cell))
+      + (MEMBER && !warTabOk() ? "" : fcardGear(s, fid, cell)) // the gear check: leader panel, and Counselors in the member panel
       + cell("Our wars", past.length ? "<span class='hi'>" + won + " won</span> · <span class='lo'>" + (past.length - won) + " lost</span>" : "<span class='mu'>None yet</span>", "Our finished wars against them that the game still lists.")
       + "</div>";
   }
-  // Leader panel (for testing): the War tab's gear check against this family, on a click. Everyone in both families with their
+  // Leader panel and Counselors: the War tab's gear check against this family, on a click. Everyone in both families with their
   // real gear, one fighter at a time (about a second each), then the war played out GEAR_SIMS times. Kept as s.gear["fam-ID"].
   function fcardGear(s, fid, cell) {
     var key = "fam-" + fid, g = s.gear && s.gear[key], run = gearRun && gearRun.key === key, tip = "Loads every fighter of both families with their gear (about a second each) and plays the war out " + GEAR_SIMS + " times, the way the game fights it. Everyone on both sides counts, since nobody has registered yet.";
@@ -5988,7 +5992,7 @@ function reporter() {
       pcardEl = document.createElement("div"); pcardEl.id = "syn-pcard";
       pcardEl.addEventListener("click", function (e) {
         if (e.target.closest("[data-pclose]")) { pcardShut = pcardLastId; pcardShow(""); }
-        if (!MEMBER && e.target.closest("[data-fgear]") && pcardLastId.charAt(0) === "f") { runGear("fam", pcardLastId.slice(1)); }
+        if ((!MEMBER || warTabOk()) && e.target.closest("[data-fgear]") && pcardLastId.charAt(0) === "f") { runGear("fam", pcardLastId.slice(1)); }
       });
       pcardEl.addEventListener("mousedown", function (e) {
         if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }

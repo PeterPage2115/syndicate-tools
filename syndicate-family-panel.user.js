@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.64.1
+// @version      2.65.2
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.64.1";
+  var VERSION = "2.65.2";
   var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
@@ -2410,7 +2410,8 @@ function reporter() {
     + "#syn-pcard>:not(.xsnow){position:relative;z-index:1}#syn-pcard.xmas .pc{border-color:rgba(255,210,90,.18)}"
     + "@keyframes xfall{to{transform:translate(18px,var(--xh,600px))}}@keyframes xtw{from{opacity:.55}to{opacity:1}}"
     + "@media (prefers-reduced-motion:reduce){#syn-pcard.xmas::before,#syn-pcard.xmas::after{animation:none}#syn-pcard .xsnow{display:none}}"
-    + "#syn-pcard.wide{width:760px;max-width:calc(100vw - 16px)}#syn-pcard.wide .pg{grid-template-columns:1.4fr repeat(5,minmax(0,1fr))}#syn-pcard.wide .pc{padding:3px 8px}#syn-pcard.wide .pc .mu,#syn-pcard.wide .pc .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard.wide b.big{font-size:19px}"
+    + "#syn-pcard.wide{width:760px;max-width:calc(100vw - 16px)}#syn-pcard.wide.g7{width:880px}#syn-pcard.wide.g7 .pg{grid-template-columns:1.4fr repeat(6,minmax(0,1fr))}"
+    + "#syn-pcard button.fg{font:600 10.5px system-ui,sans-serif;padding:1px 7px;margin:1px 0;border-radius:5px;border:1px solid var(--accent);background:transparent;color:var(--fg);cursor:pointer}#syn-pcard button.fg:hover{background:var(--accent);color:#fff}#syn-pcard button.fg:disabled{opacity:.45;cursor:default}#syn-pcard .gbar{display:block;height:4px;margin-top:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}#syn-pcard .gbar i{display:block;height:100%;background:var(--accent);transition:width .3s}#syn-pcard.wide .pg{grid-template-columns:1.4fr repeat(5,minmax(0,1fr))}#syn-pcard.wide .pc{padding:3px 8px}#syn-pcard.wide .pc .mu,#syn-pcard.wide .pc .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard.wide b.big{font-size:19px}"
     + "#syn-pcard .pc .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard button.fx{all:unset;position:absolute;right:6px;top:3px;cursor:pointer;color:var(--muted);font-size:15px;line-height:1;z-index:2}"
     + "#syn-pcard.xmas button.fx{top:20px}#syn-pcard button.fx:hover{color:var(--fg)}#syn-pcard.wide{padding-right:22px}#syn-pcard.wide [data-pdrag]{cursor:move}"
     + "#syn-pcard img.cico{width:14px;height:14px;vertical-align:-2px;margin-right:3px}#syn-pcard .cdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}";
@@ -2495,7 +2496,7 @@ function reporter() {
         function (e) { fcardData[fid] = { error: String(e && e.message || e), at: Date.now() }; }).then(function () { pcardTick(location.pathname.replace(/\/+$/, "")); });
       d = fcardData[fid];
     }
-    pcardShow(fcardBody(fid, d), true);
+    pcardShow(fcardBody(fid, d), MEMBER && !warTabOk() ? "wide" : "wide g7");
   }
   function fcardBody(fid, d) {
     var cell = function (label, body, tip) { return "<div class='pc'" + (tip ? " title='" + esc(tip) + "'" : "") + "><i>" + label + "</i>" + body + "</div>"; }, n = function (v) { return (+v || 0).toLocaleString("en-US"); };
@@ -2519,18 +2520,37 @@ function reporter() {
       + cell("Strength", "<b>" + ratio.toFixed(2) + "×</b><span class='mu'>us " + n(us.strength) + " · them " + n(them.strength) + "</span>", "Every member counts, weighed by level². Over 1× means we're stronger on paper.")
       + cell("Levels", "avg <b>" + them.avg + "</b> · top 5 <b>" + them.top5 + "</b><span class='mu'>us " + us.avg + " · " + us.top5 + "</span>", "Their average and top-5 level, ours below.")
       + cell("Status", st, stTip)
+      + (MEMBER && !warTabOk() ? "" : fcardGear(s, fid, cell))
       + cell("Our wars", past.length ? "<span class='hi'>" + won + " won</span> · <span class='lo'>" + (past.length - won) + " lost</span>" : "<span class='mu'>None yet</span>", "Our finished wars against them that the game still lists.")
       + "</div>";
   }
+  function fcardGear(s, fid, cell) {
+    var key = "fam-" + fid, g = s.gear && s.gear[key], run = gearRun && gearRun.key === key, tip = "Loads every fighter of both families with their gear (about a second each) and plays the war out " + GEAR_SIMS + " times, the way the game fights it. Everyone on both sides counts, since nobody has registered yet.";
+    if (run) {
+      // Short progress for the small box (the full step is in the tooltip): fighters loaded, then the war played out, with a bar.
+      var st = gearRun.step || "", m = st.match(/fighter (\d+) of (\d+)/), pl = st.match(/(\d+)%/), done = m ? +m[1] / +m[2] * 0.85 : pl ? 0.85 + +pl[1] / 100 * 0.15 : 0;
+      var short = m ? m[1] + " / " + m[2] + " fighters" : pl ? "Playing " + pl[1] + "%" : /^Waiting/.test(st) ? "Waiting…" : "Starting…";
+      return cell("With gear", "<span class='mu'>" + short + "</span><span class='gbar'><i style='width:" + Math.round(done * 100) + "%'></i></span>", st);
+    }
+    var btn = "<button type='button' class='fg' data-fgear" + (gearRun ? " disabled title='Another gear check is running'" : g ? " title='Check again'" : "") + ">" + (g ? "🔄" : "🔍 Check") + "</button>";
+    if (gearErr[key]) { return cell("With gear", btn + "<span class='mu lo'>" + esc(gearErr[key]) + "</span>", "Couldn't check: " + gearErr[key]); }
+    if (!g) { return cell("With gear", btn, tip); }
+    var cls = g.pct >= 65 ? "hi" : g.pct >= 40 ? "md" : "lo", age = Math.round((Date.now() - g.at) / 60000);
+    return cell("With gear", "<b class='big " + cls + "'>" + g.pct + "%</b> " + btn + "<span class='mu'>lose ~" + g.lost[1] + " · " + (age < 1 ? "now" : age < 60 ? age + "m ago" : clock(g.at)) + "</span>",
+      g.ours + " vs " + g.theirs + " fighters, everyone counted. We'd lose about " + g.lost[1] + " (" + g.lost[0] + "–" + g.lost[2] + ")." + (g.danger ? " Their danger: " + g.danger.name + " (~" + g.danger.wins + " duels won)." : "") + (g.missing && g.missing.length ? " Couldn't be loaded: " + g.missing.join(", ") + "." : ""));
+  }
   function pcardShow(html, wide) {
     if (!html) { if (pcardEl) { pcardEl.remove(); pcardEl = null; } pcardShown = ""; return; }
-    var look = city() + (xmasOn() ? " xmas" : "") + (wide ? " wide" : ""), s = load();
+    var look = city() + (xmasOn() ? " xmas" : "") + (wide ? " " + wide : ""), s = load();
     if (pcardEl && document.body.contains(pcardEl) && html + look + s.xmasSnow === pcardShown) { return; }
     pcardShown = html + look + s.xmasSnow;
     if (!pcardEl || !document.body.contains(pcardEl)) {
       if (!document.getElementById("syn-pcard-css")) { var st = document.createElement("style"); st.id = "syn-pcard-css"; st.textContent = pcardCss(); document.head.appendChild(st); }
       pcardEl = document.createElement("div"); pcardEl.id = "syn-pcard";
-      pcardEl.addEventListener("click", function (e) { if (e.target.closest("[data-pclose]")) { pcardShut = pcardLastId; pcardShow(""); } });
+      pcardEl.addEventListener("click", function (e) {
+        if (e.target.closest("[data-pclose]")) { pcardShut = pcardLastId; pcardShow(""); }
+        if ((!MEMBER || warTabOk()) && e.target.closest("[data-fgear]") && pcardLastId.charAt(0) === "f") { runGear("fam", pcardLastId.slice(1)); }
+      });
       pcardEl.addEventListener("mousedown", function (e) {
         if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }
         var r = pcardEl.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
