@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.4
+// @version      2.62.5
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.4";
+  var VERSION = "2.62.5";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.5": [
+      "Family Panel channel: a change note for the family members in the duel scan."
+    ],
     "2.62.4": [
       "Duels scan: family members are listed too, marked 🎩 (both panels). Scan again to see them."
     ],
@@ -3958,7 +3961,8 @@ function reporter() {
   var MEMBER_NOTES = {
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
-      + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" }
+      + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" },
+    "2.62.5": { text: "• 🎩 **Duels tab**: family members now show up in the scan too, marked 🎩. Press *Scan again* to see them.", img: "notes/2.62.5.png" }
   };
   var NOTES_RAW = "https://raw.githubusercontent.com/albidzn/syndicate-tools/main/";
   function announcePanelNotes() {
