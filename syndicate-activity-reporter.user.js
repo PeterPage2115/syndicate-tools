@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.6
+// @version      2.62.7
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.6";
+  var VERSION = "2.62.7";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.7": [
+      "Police odds: fights saved before 2.60 (no result, won and lost mixed) no longer count, in the panel and in the family totals. Fix by PeterPage."
+    ],
     "2.62.6": [
       "Duels scan sizes: 10, 25 and 50 (the 100 scan is gone), both panels."
     ],
@@ -3965,6 +3968,7 @@ function reporter() {
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
       + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" },
+    "2.62.7": { text: "• 🚔 **Police odds** now count only fights you won. Fights from before 2.60 (won and lost mixed) are left out, so the numbers may look smaller, but the odds are right now. Thanks to PeterPage for the fix!", img: "notes/2.62.7.png" },
     "2.62.6": { text: "• ⚔️ **Duels tab**: a quick **10** scan (10 places above you, 5 below), next to 25 and 50. The 100 scan is gone.", img: "notes/2.62.6.png" },
     "2.62.5": { text: "• 🎩 **Duels tab**: family members now show up in the scan too, marked 🎩. Press *Scan again* to see them.", img: "notes/2.62.5.png" }
   };
@@ -4578,7 +4582,13 @@ function reporter() {
     return /^\/game\/duel\/survival/.test(p) ? "survival" : /^\/game\/(duel|wanted)\b/.test(p) && /wanted/.test(p) ? "wanted" : /^\/game\/duel\b/.test(p) ? "duel"
       : /^\/game\/gangwar\b/.test(p) ? "gangwar" : /^\/game\/(godfather|bar|quest|mission|city)\b/.test(p) || /fight/.test(p) && !/gangwar|duel/.test(p) ? "mission" : "other";
   }
-  function policeStore(s) { return s.police = s.police || { since: Date.now(), checks: [], fights: [], runs: {}, cur: null }; }
+  function policeStore(s) { return s.police = s.police || { since: Date.now(), winsFrom: Date.now(), checks: [], fights: [], runs: {}, cur: null }; }
+  // Before 2.60 every fight was a check, lost ones too, and only gang war noted wins (w). Since then a lost fight is left out and a won
+  // one carries w: true, but a check whose result can't be told has no w and still counts. So s.police.winsFrom = when this panel began
+  // noting wins: the first won check outside gang war (or now, when there's none yet), set once. Checks before it without w were
+  // fights won or lost, and they don't count. Gang war counts only wins, as before.
+  function policeWinsFrom(pd) { var f = (pd.checks || []).filter(function (x) { return x.k !== "gangwar" && x.w === true; })[0]; return f ? f.at : Date.now(); }
+  function policeCounted(pd, x) { return x.w === true || x.w !== false && x.k !== "gangwar" && x.at >= (pd.winsFrom || 0); }
   function policeWatch() {
     if (!client) { return; }
     if (!policeSub) {
@@ -4594,6 +4604,7 @@ function reporter() {
     // Missions finished: the running mission changed or ended.
     var aq = client.getQueryCache().find({ queryKey: ["getActiveQuest"] }), d = aq && aq.state.data, id = d && d.questId != null ? String(d.questId) + "@" + d.startedAt : null;
     var s = load(), pd = s.police, cur = pd && pd.cur;
+    if (pd && pd.winsFrom == null) { pd.winsFrom = policeWinsFrom(pd); save(s); }
     if ((cur ? cur.id : null) === id || aq && aq.state.status !== "success") { return; }
     pd = policeStore(s);
     if (cur && cur.giver) { pd.runs[cur.giver] = (pd.runs[cur.giver] || 0) + 1; pd.last = { giver: cur.giver, at: Date.now() }; }
@@ -4670,7 +4681,7 @@ function reporter() {
     var k = { gangwar: [0, 0, 0], duel: [0, 0, 0], mission: [0, 0, 0], survival: [0, 0, 0], wanted: [0, 0, 0] };
     (pd.checks || []).forEach(function (x) {
       var r = k[x.k === "other" ? "mission" : x.k];
-      if (!r || x.w === false || x.k === "gangwar" && x.w !== true) { return; }
+      if (!r || !policeCounted(pd, x)) { return; }
       r[0]++; if (x.e === "police") { r[1]++; } if (x.e === "swat") { r[2]++; }
     });
     var xp = (pd.fights || []).filter(function (f) { return f.won && f.fx === "mission_xp" && f.v > 0; }).length;
@@ -4761,8 +4772,8 @@ function reporter() {
     if (!pd || !pd.checks.length) {
       return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win (they never come after a lost one), and what they give. It starts counting with your next win; nothing to show yet.</div>" + policeFamHtml(s || {});
     }
-    // Gang war counts only won fights (older gang war fights, from before wins were noted, are left out).
-    var c = pd.checks.filter(function (x) { return x.w !== false && (x.k !== "gangwar" || x.w === true); });
+    // Only won fights count (older fights, from before wins were noted, are left out: see policeCounted).
+    var c = pd.checks.filter(function (x) { return policeCounted(pd, x); });
     var n = c.length, pol = c.filter(function (x) { return x.e === "police"; }).length, swat = c.filter(function (x) { return x.e === "swat"; }).length;
     if (!n) { return h + "<div class='mqnote'>Counts how often the police and SWAT show up after fights you win. Nothing to show yet.</div>" + policeFamHtml(s); }
     h = h.replace("</span><button", "</span>" + policeMoreBtn(s) + "<button");
