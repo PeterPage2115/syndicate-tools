@@ -1186,7 +1186,7 @@ function reporter() {
   setInterval(updateMissionBar, 1000);
   function clockText(sec) { return sec >= 3600 ? leftText(sec * 1000) : Math.floor(sec / 60) + ":" + ("0" + sec % 60).slice(-2); }
   // Energy goes up by 1 every 13 minutes by the clock: at :00, :13, :26, :39 and :52 of each hour (UTC minutes, the same in most time zones).
-  var ENERGY_STEP = 13;
+  var ENERGY_STEP = 13, ENERGY_MAX = 100;
   function energyTickAfter(t) {
     var d = new Date(t), next = Math.ceil((d.getUTCMinutes() + 1) / ENERGY_STEP) * ENERGY_STEP;
     if (next >= 60) { d.setUTCHours(d.getUTCHours() + 1, 0, 0, 0); } else { d.setUTCMinutes(next, 0, 0); }
@@ -1202,9 +1202,11 @@ function reporter() {
     var me = duelMe(), h = "";
     if (me && typeof me.energy === "number" && best) {
       var have = me.energy, short = best.energy - have;
+      // When the bar is full (energy stops coming in there), so you know how long you can be away without wasting any.
+      var full = have < ENERGY_MAX ? " · full in <b>" + leftText(energyReadyAt(have, ENERGY_MAX) - Date.now()) + "</b> (" + clock(energyReadyAt(have, ENERGY_MAX)) + ")" : " · full";
       h += "<div class='mqstat" + (short > 0 ? " warn" : "") + "'>⚡ Energy <b>" + have.toFixed(1) + "</b> · " + esc(best.name) + " needs <b>" + best.energy + "</b>"
-        + (short > 0 ? ": short by <b>" + short.toFixed(1) + "</b>, enough in <b>" + leftText(energyReadyAt(have, best.energy) - Date.now()) + "</b> (" + clock(energyReadyAt(have, best.energy)) + ")" + (me.familyDrinks > 0 ? ". A free family drink gives +20" : "")
-          : ", enough for <b>" + Math.floor(have / best.energy + 1e-9) + "</b> run" + (Math.floor(have / best.energy + 1e-9) === 1 ? "" : "s")) + "</div>";
+        + (short > 0 ? ": short by <b>" + short.toFixed(1) + "</b>, enough in <b>" + leftText(energyReadyAt(have, best.energy) - Date.now()) + "</b> (" + clock(energyReadyAt(have, best.energy)) + ")" + full + (me.familyDrinks > 0 ? ". A free family drink gives +20" : "")
+          : ", enough for <b>" + Math.floor(have / best.energy + 1e-9) + "</b> run" + (Math.floor(have / best.energy + 1e-9) === 1 ? "" : "s") + full) + "</div>";
     }
     return h;
   }
