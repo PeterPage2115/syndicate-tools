@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.62.3
+// @version      2.62.4
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.3";
+  var VERSION = "2.62.4";
   var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
@@ -1834,10 +1834,10 @@ function reporter() {
             players.forEach(function (x) {
               var rank = +x.rank || 0;
               if (x.id === me.id) { myHonor = +x.honor || myHonor; }
-              // Your own family isn't a target.
-              if (rank < first || rank > lastWanted || seen[x.id] || x.id === me.id || own[String(x.id)]) { return; }
+              // Family members are listed too, marked 🎩 (rated like anyone else).
+              if (rank < first || rank > lastWanted || seen[x.id] || x.id === me.id) { return; }
               seen[x.id] = true;
-              found.push({ id: x.id, name: x.name, rank: rank, level: +x.level || 0, spec: x.spec || "", honor: +x.honor || 0, family: x.family && (x.family.name || x.family) || "" });
+              found.push({ id: x.id, name: x.name, rank: rank, level: +x.level || 0, spec: x.spec || "", honor: +x.honor || 0, family: x.family && (x.family.name || x.family) || "", ours: !!own[String(x.id)] });
             });
             var lastRank = d && d.batchLast || players.reduce(function (a, x) { return Math.max(a, x.rank || 0); }, 0);
             if (!players.length || lastRank < start) { return; }
@@ -2373,7 +2373,7 @@ function reporter() {
         var cls = r.win >= 70 ? "hi" : r.win >= 50 ? "md" : "lo";
         var full = used[r.id] >= cap;
         h += "<tr" + (r.rank > scan.myRank || full ? " class='below'" : "") + "><td>#" + r.rank + "</td><td class='nm2'>" + specIcon(r.spec)
-          + "<a class='who' href='/game/player/" + esc(r.id) + "' title='" + esc((r.family ? r.family + ". " : "") + "Open profile") + "'>" + esc(r.name) + "</a></td><td>" + r.level + "</td><td class='w " + cls + "'>" + r.win + "%</td><td style='white-space:nowrap' title='" + esc(honorTip + " Win about +" + (est[r.id] || 0).toLocaleString("en-US") + ", lose about −" + honorLoss(model, r, myH).toLocaleString("en-US") + ". Worth about " + Math.round(worth(r)).toLocaleString("en-US") + " a fight at this win chance.") + "'>" + (est[r.id] ? "+" + honorShort(est[r.id]) + " <span class='idle'>−" + honorShort(honorLoss(model, r, myH)) + "</span>" : "?") + "</td>"
+          + "<a class='who' href='/game/player/" + esc(r.id) + "' title='" + esc((r.family ? r.family + ". " : "") + "Open profile") + "'>" + esc(r.name) + "</a>" + (r.ours ? " <span class='idle' title='In our family'>🎩</span>" : "") + "</td><td>" + r.level + "</td><td class='w " + cls + "'>" + r.win + "%</td><td style='white-space:nowrap' title='" + esc(honorTip + " Win about +" + (est[r.id] || 0).toLocaleString("en-US") + ", lose about −" + honorLoss(model, r, myH).toLocaleString("en-US") + ". Worth about " + Math.round(worth(r)).toLocaleString("en-US") + " a fight at this win chance.") + "'>" + (est[r.id] ? "+" + honorShort(est[r.id]) + " <span class='idle'>−" + honorShort(honorLoss(model, r, myH)) + "</span>" : "?") + "</td>"
           + "<td style='white-space:nowrap'>" + (full ? "<span class='idle' title='You attacked them " + used[r.id] + " times today, the daily limit. Resets at 00:00 UTC.'>" + used[r.id] + "/" + cap + " today</span>"
             : "<a class='fight' href='/game/duel/compare/" + esc(r.id) + "' title='Open the game&#39;s fight screen. Nothing starts until you press its button." + (used[r.id] ? " Attacked " + used[r.id] + " of " + cap + " times today." : "") + "'>" + (used[r.id] ? used[r.id] + "/" + cap + " " : "") + "Fight ›</a>") + "</td></tr>";
       });
