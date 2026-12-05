@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.64.0
+// @version      2.64.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.64.0";
+  var VERSION = "2.64.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.64.1": [
+      "Family card is on for members too (information only; declaring war still needs a Counselor or the Godfather in the game). Members get the change note in the Family Panel channel."
+    ],
     "2.64.0": [
       "Family card: open another family's page and a strip above their Members box shows the war win chance against them, strength and levels side by side, whether they can be attacked now (and when they're free), and our past wars with them. Information only, no declare button. Leader panel only for now, for testing."
     ],
@@ -3977,6 +3980,7 @@ function reporter() {
   // only versions that changed the member panel have a note here. img: a picture in the repo's notes folder.
   // s.panelNote = the newest note posted from this PC. The first time, only the newest note goes out; after that, every newer one.
   var MEMBER_NOTES = {
+    "2.64.1": { text: "• 🏴 **Family card**: open another family's page and a strip shows our **war chance** against them, their strength and levels next to ours, whether they can be **attacked right now** (or when they're free) and our past wars with them. Just information, nothing gets declared.", img: "notes/2.64.1.png" },
     "2.63.2": { text: "• ⚔️ **Player card**: open anyone's profile in the game and a small card pops up with your **win chance** against them, the **honor** you'd win or lose, how many times you attacked them today and your past fights with them. Drag it where you like, × closes it.", img: "notes/2.63.2.png" },
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
@@ -5848,8 +5852,8 @@ function reporter() {
     return out;
   }
   function pcardId(path) { var m = path.match(/^\/game\/(?:player|duel\/compare)\/(\d+)$/); return m ? m[1] : ""; }
-  // Which card the page wants: "f<id>" on another family's page (leader panel only for now), the player id on a profile, else "".
-  function pcardKey(path) { var f = MEMBER ? "" : fcardId(path); return f ? "f" + f : pcardId(path); }
+  // Which card the page wants: "f<id>" on another family's page, the player id on a profile, else "".
+  function pcardKey(path) { var f = fcardId(path); return f ? "f" + f : pcardId(path); }
   function pcardTick(path) {
     var key = pcardKey(path);
     if (key !== pcardLastId) { pcardLastId = key; pcardShut = ""; }

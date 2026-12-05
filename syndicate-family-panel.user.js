@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.63.2
+// @version      2.64.1
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.63.2";
+  var VERSION = "2.64.1";
   var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
@@ -2410,6 +2410,9 @@ function reporter() {
     + "#syn-pcard>:not(.xsnow){position:relative;z-index:1}#syn-pcard.xmas .pc{border-color:rgba(255,210,90,.18)}"
     + "@keyframes xfall{to{transform:translate(18px,var(--xh,600px))}}@keyframes xtw{from{opacity:.55}to{opacity:1}}"
     + "@media (prefers-reduced-motion:reduce){#syn-pcard.xmas::before,#syn-pcard.xmas::after{animation:none}#syn-pcard .xsnow{display:none}}"
+    + "#syn-pcard.wide{width:760px;max-width:calc(100vw - 16px)}#syn-pcard.wide .pg{grid-template-columns:1.4fr repeat(5,minmax(0,1fr))}#syn-pcard.wide .pc{padding:3px 8px}#syn-pcard.wide .pc .mu,#syn-pcard.wide .pc .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard.wide b.big{font-size:19px}"
+    + "#syn-pcard .pc .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard button.fx{all:unset;position:absolute;right:6px;top:3px;cursor:pointer;color:var(--muted);font-size:15px;line-height:1;z-index:2}"
+    + "#syn-pcard.xmas button.fx{top:20px}#syn-pcard button.fx:hover{color:var(--fg)}#syn-pcard.wide{padding-right:22px}#syn-pcard.wide [data-pdrag]{cursor:move}"
     + "#syn-pcard img.cico{width:14px;height:14px;vertical-align:-2px;margin-right:3px}#syn-pcard .cdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}";
   // In the Christmas season the card wears the panel's Christmas look: its colours and fairy lights are taken from the panel's own rules.
   function pcardCss() {
@@ -2421,9 +2424,13 @@ function reporter() {
     return out;
   }
   function pcardId(path) { var m = path.match(/^\/game\/(?:player|duel\/compare)\/(\d+)$/); return m ? m[1] : ""; }
+  // Which card the page wants: "f<id>" on another family's page, the player id on a profile, else "".
+  function pcardKey(path) { var f = fcardId(path); return f ? "f" + f : pcardId(path); }
   function pcardTick(path) {
-    var id = pcardId(path);
-    if (id !== pcardLastId) { pcardLastId = id; pcardShut = ""; }
+    var key = pcardKey(path);
+    if (key !== pcardLastId) { pcardLastId = key; pcardShut = ""; }
+    if (key.charAt(0) === "f") { fcardTick(key.slice(1)); return; }
+    var id = key;
     if (id && !client) { findClient(); }
     var me = id && client && duelMe();
     if (!id || pcardShut === id || !me || String(me.id) === id) { pcardShow(""); return; }
@@ -2463,9 +2470,61 @@ function reporter() {
       + "</div>";
     return h;
   }
-  function pcardShow(html) {
+  var fcardData = {};
+  function fcardId(path) {
+    if (path !== PAGE) { return ""; }
+    var f = new URLSearchParams(location.search).get("familyId");
+    return f && /^\d+$/.test(f) && !(last && String(last.fam.id) === f) ? f : "";
+  }
+  function fcardCached(fid) {
+    var best = null;
+    if (!client) { findClient(); }
+    if (!client) { return null; }
+    client.getQueryCache().findAll({ queryKey: ["family"] }).forEach(function (q) {
+      var k = q.queryKey[1], d = q.state.data, fam = d && (Array.isArray(d.members) ? d : d.family);
+      if (k && typeof k === "object" && String(k.familyId) === fid && fam && Array.isArray(fam.members) && (!best || q.state.dataUpdatedAt > best.at)) { best = { fam: fam, at: q.state.dataUpdatedAt }; }
+    });
+    return best;
+  }
+  function fcardTick(fid) {
+    if (!last || pcardShut === "f" + fid) { pcardShow(""); return; }
+    var d = fcardCached(fid) || fcardData[fid];
+    if (!d && !fcardData[fid]) {
+      fcardData[fid] = { busy: true, at: Date.now() };
+      familyById(fid).then(function (fam) { fcardData[fid] = fam && Array.isArray(fam.members) ? { fam: fam, at: Date.now() } : { error: "this family couldn't be loaded", at: Date.now() }; },
+        function (e) { fcardData[fid] = { error: String(e && e.message || e), at: Date.now() }; }).then(function () { pcardTick(location.pathname.replace(/\/+$/, "")); });
+      d = fcardData[fid];
+    }
+    pcardShow(fcardBody(fid, d), true);
+  }
+  function fcardBody(fid, d) {
+    var cell = function (label, body, tip) { return "<div class='pc'" + (tip ? " title='" + esc(tip) + "'" : "") + "><i>" + label + "</i>" + body + "</div>"; }, n = function (v) { return (+v || 0).toLocaleString("en-US"); };
+    var x = "<button type='button' class='fx' data-pclose title='Close for this family'>×</button>";
+    if (!d.fam) { return x + "<div class='pg' data-pdrag>" + cell("🏴 Family", "<span class='mu'>" + (d.busy ? "Loading this family…" : "Couldn't load it: " + esc(d.error) + ".") + "</span>") + "</div>"; }
+    var fam = d.fam, s = load(), us = summary(last.fam), them = summary(fam), ratio = them.strength ? us.strength / them.strength : 9, c = chance(s, ratio), now = Date.now();
+    var row = s.scan && s.scan.list.filter(function (t) { return String(t.id) === fid; })[0], rank = fam.rank || row && row.rank, honor = fam.honor || row && row.honor, lv = typeof fam.level === "number" ? fam.level : row && row.level;
+    var cls = c >= 65 ? "hi" : c >= 40 ? "md" : "lo";
+    // Can we attack them now: our own 24-hour rule, their current wars, then the game's own reason, if it gave one.
+    var sw = Array.isArray(fam.scheduledWars) ? fam.scheduledWars : [], by = sw.filter(function (w) { return String(w.defenderId) === fid && startOf(w) > now; }), on = sw.filter(function (w) { return String(w.attackerId) === fid && startOf(w) > now; });
+    var cool = coolUntil(fid), blocked = fam.warDeclaration ? String(fam.warDeclaration.blocked || "") : "", st;
+    var stTip = "";
+    if (cool > now) { st = "<b class='lo'>Not yet</b><span class='mu'>again in " + leftText(cool - now) + "</span>"; stTip = "We attacked them in the last 24 hours. Again " + inTime(cool) + "."; }
+    else if (by.length) { var free = Math.max.apply(null, by.map(startOf)); st = "<b class='md'>Under attack</b><span class='mu'>free in " + leftText(free - now) + "</span>"; stTip = "Attacked by " + by.map(function (w) { return nameOf(w.attacker); }).join(", ") + ". They can be attacked again once that battle is fought, " + inTime(free) + "."; }
+    else if (blocked && !/prepar/i.test(blocked)) { st = "<b class='lo'>Can't attack</b><span class='mu'>" + esc(blocked) + "</span>"; stTip = blocked; }
+    else { st = "<b class='hi'>Free to attack</b>" + (on.length ? "<span class='mu'>attacking " + esc(nameOf(on[0].defender)) + "</span>" : ""); }
+    var past = warsOf(last.fam).filter(function (w) { return w.status === "finished" && (String(w.attackerId) === fid || String(w.defenderId) === fid); }), won = past.filter(function (w) { return w.winnerId === last.fam.id; }).length;
+    return x + "<div class='pg' data-pdrag>"
+      + cell("🏴 Us vs", "<span class='nm'>" + esc(fam.name || row && row.name || "this family") + "</span><span class='mu'>" + (rank ? "#" + rank + " · " : "") + them.members + " members" + (lv != null ? " · lv " + lv : "") + "</span>", honor ? "Honor " + n(honor) : "")
+      + cell("War chance", "<b class='big " + cls + "'>~" + c + "%</b>" + (learned(s) ? "" : " <span class='mu' style='display:inline'>guess</span>"), learned(s) ? "Learned from " + lessonsNote(s) + "." : "A rough guess from strength until " + LEARN_MIN + " of our wars are logged. Who registers on the day changes it.")
+      + cell("Strength", "<b>" + ratio.toFixed(2) + "×</b><span class='mu'>us " + n(us.strength) + " · them " + n(them.strength) + "</span>", "Every member counts, weighed by level². Over 1× means we're stronger on paper.")
+      + cell("Levels", "avg <b>" + them.avg + "</b> · top 5 <b>" + them.top5 + "</b><span class='mu'>us " + us.avg + " · " + us.top5 + "</span>", "Their average and top-5 level, ours below.")
+      + cell("Status", st, stTip)
+      + cell("Our wars", past.length ? "<span class='hi'>" + won + " won</span> · <span class='lo'>" + (past.length - won) + " lost</span>" : "<span class='mu'>None yet</span>", "Our finished wars against them that the game still lists.")
+      + "</div>";
+  }
+  function pcardShow(html, wide) {
     if (!html) { if (pcardEl) { pcardEl.remove(); pcardEl = null; } pcardShown = ""; return; }
-    var look = city() + (xmasOn() ? " xmas" : ""), s = load();
+    var look = city() + (xmasOn() ? " xmas" : "") + (wide ? " wide" : ""), s = load();
     if (pcardEl && document.body.contains(pcardEl) && html + look + s.xmasSnow === pcardShown) { return; }
     pcardShown = html + look + s.xmasSnow;
     if (!pcardEl || !document.body.contains(pcardEl)) {
@@ -2476,7 +2535,7 @@ function reporter() {
         if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }
         var r = pcardEl.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
         var move = function (ev) { pcardEl.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + "px"; pcardEl.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + "px"; };
-        var up = function () { removeEventListener("mousemove", move); removeEventListener("mouseup", up); try { localStorage.setItem("syn-pcard-pos2", JSON.stringify({ x: parseInt(pcardEl.style.left, 10), y: parseInt(pcardEl.style.top, 10) })); } catch (e2) {} };
+        var up = function () { removeEventListener("mousemove", move); removeEventListener("mouseup", up); try { localStorage.setItem(pcardPosKey(), JSON.stringify({ x: parseInt(pcardEl.style.left, 10), y: parseInt(pcardEl.style.top, 10) })); } catch (e2) {} };
         addEventListener("mousemove", move); addEventListener("mouseup", up); e.preventDefault();
       });
       document.body.appendChild(pcardEl);
@@ -2487,10 +2546,24 @@ function reporter() {
   }
   // Where the card goes: where it was dragged to last, else in the open space above the profile, just left of the game's
   // Equipment box (found by its heading), else the bottom left corner.
+  function pcardPosKey() { return pcardEl && /\bwide\b/.test(pcardEl.className) ? "syn-fcard-pos" : "syn-pcard-pos2"; }
+  // The family card: in the open space above the game's Members box (found by its heading), as wide as that box.
+  function headingRect(text) {
+    var it = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (it.nextNode()) {
+      var el = it.currentNode.parentElement;
+      if (it.currentNode.nodeValue.trim() === text && !pcardEl.contains(el) && !(box && box.contains(el))) { var r = el.getBoundingClientRect(); if (r.width && r.height) { return r; } }
+    }
+    return null;
+  }
   function pcardPlace() {
-    var pos = null, x, y;
-    try { pos = JSON.parse(localStorage.getItem("syn-pcard-pos2") || "null"); } catch (e) {}
-    if (pos) { x = pos.x; y = pos.y; }
+    var pos = null, x, y, wide = /\bwide\b/.test(pcardEl.className);
+    try { pos = JSON.parse(localStorage.getItem(pcardPosKey()) || "null"); } catch (e) {}
+    if (wide) {
+      var mh = headingRect("Members");
+      if (pos) { x = pos.x; y = pos.y; } else { x = mh ? mh.left - 8 : (innerWidth - pcardEl.offsetWidth) / 2; y = mh ? mh.top - 78 - pcardEl.offsetHeight : 8; }
+    }
+    else if (pos) { x = pos.x; y = pos.y; }
     else {
       var eq = null, it = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       while (!eq && it.nextNode()) {
@@ -3193,6 +3266,6 @@ function reporter() {
   var resizeTimer = 0;
   window.addEventListener("resize", function () { place(); slideGangMap(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes
   setInterval(tick, 3000);
-  setInterval(function () { var p = location.pathname.replace(/\/+$/, ""); if (pcardId(p) !== pcardLastId) { pcardTick(p); } }, 500); // the player card comes up quickly on a new profile
+  setInterval(function () { var p = location.pathname.replace(/\/+$/, ""); if (pcardKey(p) !== pcardLastId) { pcardTick(p); } }, 500); // the player card comes up quickly on a new profile
   tick();
 }
