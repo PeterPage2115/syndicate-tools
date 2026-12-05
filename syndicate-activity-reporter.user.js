@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.62.1
+// @version      2.62.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.62.1";
+  var VERSION = "2.62.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.62.2": [
+      "Family Panel channel: the newest member change note now posts even when the version you're on has no note of its own, so the 2.62.0 note goes out now."
+    ],
     "2.62.1": [
       "Removed the Most Wanted poster and the threat radar."
     ],
@@ -3945,6 +3948,7 @@ function reporter() {
   }
   // Family Panel change notes for the members' panel channel (s.panelHook), posted by the leader's panel once a new version runs:
   // only versions that changed the member panel have a note here. img: a picture in the repo's notes folder.
+  // s.panelNote = the newest note posted from this PC. The first time, only the newest note goes out; after that, every newer one.
   var MEMBER_NOTES = {
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
@@ -3953,18 +3957,19 @@ function reporter() {
   var NOTES_RAW = "https://raw.githubusercontent.com/albidzn/syndicate-tools/main/";
   function announcePanelNotes() {
     var s = load();
-    if (!s.panelHook || !last || s.panelVersion === VERSION || !canPost("panelnotes")) { return; }
-    var was = s.panelVersion; // the first time, only this version's note
-    var vers = Object.keys(MEMBER_NOTES).filter(function (v) { return (was ? verCmp(v, was) > 0 : v === VERSION) && verCmp(v, VERSION) <= 0; }).sort(verCmp);
-    s.panelVersion = VERSION; save(s);
+    if (!s.panelHook || !last || !canPost("panelnotes")) { return; }
+    var was = s.panelNote;
+    var vers = Object.keys(MEMBER_NOTES).filter(function (v) { return verCmp(v, VERSION) <= 0 && (!was || verCmp(v, was) > 0); }).sort(verCmp);
+    if (!was) { vers = vers.slice(-1); }
     if (!vers.length) { return; }
+    s.panelNote = vers[vers.length - 1]; delete s.panelVersion; save(s); // saved first, so a second game tab doesn't post it too
     postFor("panelnotes", s.panelHook, {
       username: "Syndicate Family Panel", content: s.warRole ? "<@&" + s.warRole + ">" : "", allowed_mentions: { parse: [], roles: s.warRole ? [s.warRole] : [] },
       embeds: vers.slice(-9).map(function (v) {
         var n = MEMBER_NOTES[v];
         return { title: "🎩 Family Panel v" + v, description: n.text + "\n\n**Update:** Tampermonkey → Dashboard → *Check for updates*, then reload the game.", color: 0xff4b5c, image: n.img ? { url: NOTES_RAW + n.img } : undefined };
       })
-    }, function () { var n = load(); if (was) { n.panelVersion = was; } else { delete n.panelVersion; } save(n); });
+    }, function () { var n = load(); if (was) { n.panelNote = was; } else { delete n.panelNote; } save(n); });
   }
   function announceVersion() {
     var s = load();
