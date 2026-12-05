@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.60.0
+// @version      2.61.0
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.60.0";
+  var VERSION = "2.61.0";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.61.0": [
+      "Gained today: gold from achievements (honor ranks, duels won, missions and the rest) now has its own row, 🏆 Achievements, instead of landing on what you did just before."
+    ],
     "2.60.0": [
       "Police odds only count fights you win from now on (the police never come after a lost fight). What's counted so far stays. The family police odds now also have Survival and Wanted, and both police odds show as cards in three columns."
     ],
@@ -5462,7 +5465,7 @@ function reporter() {
   var todayHooked = null, todaySession = false, todayHint = { src: "", at: 0 }, todayRefs = {};
   var TODAY_NAMES = { missions: "🎯 Missions", protection: "💰 Protection money", survival: "🛡️ Survival", wanted: "🚨 Wanted", police: "👮 Police",
     duels: "⚔️ Duels", gangwar: "🗺️ Gang war", butcher: "🔪 Butcher", eddy: "🧊 Eddy Frost", law: "💼 Breaking the law", family: "👨‍👩‍👦 Family",
-    shops: "🛒 Shops", gang: "🧑‍🤝‍🧑 Gang", character: "💪 Character", away: "💤 While closed", other: "❔ Other" };
+    shops: "🛒 Shops", gang: "🧑‍🤝‍🧑 Gang", character: "💪 Character", achievements: "🏆 Achievements", away: "💤 While closed", other: "❔ Other" };
   var TODAY_PATHS = { "/game/godfather": "missions", "/game/police": "police", "/game/duel": "duels", "/game/gangwar": "gangwar", "/game/shops": "shops",
     "/game/gang": "gang", "/game/family": "family", "/game/character": "character" };
   function todayRaw() { try { var k = acctKey(TODAY_KEY); return k && localStorage.getItem(k) || ""; } catch (e) { return ""; } }
@@ -5498,6 +5501,7 @@ function reporter() {
         if (!ev || ev.type !== "updated" || !ev.action || ev.action.type !== "success" || !ev.query) { return; }
         var q = ev.query, k = q.queryKey || [];
         if (k[0] === "getMe") { todaySeen(q); return; }
+        if (k[0] === "questlog" && k[1] === "achievements") { todayAch(q.state.data); return; }
         var src = todayQuerySrc(k);
         if (!src || todayRefs[q.queryHash] === q.state.data) { return; }
         todayRefs[q.queryHash] = q.state.data;
@@ -5535,8 +5539,42 @@ function reporter() {
     if (path === "/game/police" && hint !== "wanted") { return "police"; }
     return hint || TODAY_PATHS[path] || "other";
   }
+  // Achievements (honor ranks, duels won, missions, …) pay their gold on the server the moment you reach them, so it arrives with
+  // whatever you just did. The game then shows them from its list of unseen ones ({unseen: [{kind, level, gold, allAttributes}]}),
+  // and that gold goes to one Achievements row: taken from the gain just booked, or held for a few minutes for the next one.
+  // t.ach = {"KIND-level": at} (each counted once), t.achPend = {gold, at}, t.lastBk = {k, src, gold, at}.
+  var TODAY_ACH_WAIT = 5 * 60000;
+  function todayAch(data) {
+    var list = data && Array.isArray(data.unseen) ? data.unseen : [];
+    if (!list.length) { return; }
+    var t = todayLoad(), now = Date.now(), changed = false;
+    t.ach = t.ach || {};
+    list.forEach(function (a) {
+      var key = a.kind + "-" + a.level, g = +a.gold || 0;
+      if (!g || t.ach[key]) { return; }
+      t.ach[key] = now; changed = true;
+      var lb = t.lastBk, day = lb && t.days[lb.k], from = day && day.src[lb.src];
+      if (lb && now - lb.at < TODAY_ACH_WAIT && from && lb.gold > 0) {
+        var m = Math.min(g, lb.gold, from.gold || 0);
+        from.gold -= m; lb.gold -= m; g -= m;
+        var e = day.src.achievements = day.src.achievements || { xp: 0, cash: 0, gold: 0 };
+        e.gold += m;
+      }
+      if (g > 0) { var p = t.achPend && now - t.achPend.at < TODAY_ACH_WAIT ? t.achPend.gold : 0; t.achPend = { gold: p + g, at: now }; }
+    });
+    Object.keys(t.ach).forEach(function (key) { if (now - t.ach[key] > TODAY_DAYS * 864e5) { delete t.ach[key]; } });
+    if (changed) { todaySave(t); }
+  }
   function todayBook(k, d, src) {
-    var t = todayLoad(), day = todayDay(t, k, Date.now()), e = day.src[src] = day.src[src] || { xp: 0, cash: 0, gold: 0 };
+    var t = todayLoad(), day = todayDay(t, k, Date.now()), now = Date.now();
+    var pend = t.achPend && now - t.achPend.at < TODAY_ACH_WAIT ? t.achPend.gold : 0;
+    if (pend > 0 && d.gold > 0) {
+      var m = Math.min(pend, d.gold), a = day.src.achievements = day.src.achievements || { xp: 0, cash: 0, gold: 0 };
+      a.gold += m; d = { xp: d.xp, cash: d.cash, gold: d.gold - m };
+      t.achPend = pend - m > 0 ? { gold: pend - m, at: t.achPend.at } : null;
+    }
+    t.lastBk = { k: k, src: src, gold: Math.max(0, d.gold || 0), at: now };
+    var e = day.src[src] = day.src[src] || { xp: 0, cash: 0, gold: 0 };
     ["xp", "cash", "gold"].forEach(function (f) {
       var v = d[f] || 0;
       if (v > 0) { e[f] += v; } else if (v < 0 && f !== "xp") { day.spent[f] += -v; }
