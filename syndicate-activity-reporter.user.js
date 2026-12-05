@@ -6000,7 +6000,7 @@ function reporter() {
       pcardEl.addEventListener("mousedown", function (e) {
         if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }
         var r = pcardEl.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-        var move = function (ev) { pcardEl.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + "px"; pcardEl.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + "px"; };
+        var move = function (ev) { pcardAt(Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)), Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy))); };
         var up = function () { removeEventListener("mousemove", move); removeEventListener("mouseup", up); try { localStorage.setItem(pcardPosKey(), JSON.stringify({ x: parseInt(pcardEl.style.left, 10), y: parseInt(pcardEl.style.top, 10) })); } catch (e2) {} };
         addEventListener("mousemove", move); addEventListener("mouseup", up); e.preventDefault();
       });
@@ -6022,12 +6022,18 @@ function reporter() {
     }
     return null;
   }
+  // The game scales the whole page (a transform on <body>) to fit its stage in the window, and the card sits in that scaled page:
+  // its left/top are the page's own pixels, while the mouse and getBoundingClientRect give screen pixels. So places are worked out
+  // on the screen and turned into page pixels here (k = how much the page is scaled). A saved place is in page pixels.
+  function pageScale() { var b = document.body, r = b.getBoundingClientRect(); return { k: b.offsetWidth && r.width / b.offsetWidth || 1, x: r.left, y: r.top }; }
+  function pcardAt(x, y) { var p = pageScale(); pcardEl.style.left = (x - p.x) / p.k + "px"; pcardEl.style.top = (y - p.y) / p.k + "px"; }
   function pcardPlace() {
-    var pos = null, x, y, wide = /\bwide\b/.test(pcardEl.className);
+    var pos = null, x, y, wide = /\bwide\b/.test(pcardEl.className), p = pageScale(), w = pcardEl.offsetWidth * p.k, ht = pcardEl.offsetHeight * p.k;
     try { pos = JSON.parse(localStorage.getItem(pcardPosKey()) || "null"); } catch (e) {}
+    if (pos) { pos = { x: p.x + pos.x * p.k, y: p.y + pos.y * p.k }; }
     if (wide) {
       var mh = headingRect("Members");
-      if (pos) { x = pos.x; y = pos.y; } else { x = mh ? mh.left - 8 : (innerWidth - pcardEl.offsetWidth) / 2; y = mh ? mh.top - 78 - pcardEl.offsetHeight : 8; }
+      if (pos) { x = pos.x; y = pos.y; } else { x = mh ? mh.left - 8 : (innerWidth - w) / 2; y = mh ? mh.top - 78 - ht : 8; }
     }
     else if (pos) { x = pos.x; y = pos.y; }
     else {
@@ -6036,11 +6042,10 @@ function reporter() {
         var el = it.currentNode.parentElement;
         if (it.currentNode.nodeValue.trim() === "Equipment" && !pcardEl.contains(el) && !(box && box.contains(el))) { var r = el.getBoundingClientRect(); if (r.width && r.height) { eq = r; } }
       }
-      x = eq ? eq.left - pcardEl.offsetWidth - 12 : 16;
-      y = eq ? eq.top - 92 : innerHeight - pcardEl.offsetHeight - 110;
+      x = eq ? eq.left - w - 12 : 16;
+      y = eq ? eq.top - 92 : innerHeight - ht - 110;
     }
-    pcardEl.style.left = Math.max(4, Math.min(innerWidth - pcardEl.offsetWidth - 4, x)) + "px";
-    pcardEl.style.top = Math.max(4, Math.min(innerHeight - 40, y)) + "px";
+    pcardAt(Math.max(4, Math.min(innerWidth - w - 4, x)), Math.max(4, Math.min(innerHeight - 40, y)));
   }
 
   // Away (vacation): s.away = {id: start of the last away game day}. Set per PC from the 🏖️ button; expired entries are ignored.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Family Panel
 // @namespace    syndicate-tools-member
-// @version      2.65.2
+// @version      2.65.3
 // @description  Your own panel beside Mafia Reborn: best missions, gang war, timers, what you gained today, your activity points and your damage.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -21,7 +21,7 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.65.2";
+  var VERSION = "2.65.3";
   var MEMBER = true;
   var KEY = ("syn-member");
   var ID = "syn-activity-panel";
@@ -2554,7 +2554,7 @@ function reporter() {
       pcardEl.addEventListener("mousedown", function (e) {
         if (!e.target.closest("[data-pdrag]") || e.target.closest("button")) { return; }
         var r = pcardEl.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-        var move = function (ev) { pcardEl.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + "px"; pcardEl.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + "px"; };
+        var move = function (ev) { pcardAt(Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)), Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy))); };
         var up = function () { removeEventListener("mousemove", move); removeEventListener("mouseup", up); try { localStorage.setItem(pcardPosKey(), JSON.stringify({ x: parseInt(pcardEl.style.left, 10), y: parseInt(pcardEl.style.top, 10) })); } catch (e2) {} };
         addEventListener("mousemove", move); addEventListener("mouseup", up); e.preventDefault();
       });
@@ -2576,12 +2576,18 @@ function reporter() {
     }
     return null;
   }
+  // The game scales the whole page (a transform on <body>) to fit its stage in the window, and the card sits in that scaled page:
+  // its left/top are the page's own pixels, while the mouse and getBoundingClientRect give screen pixels. So places are worked out
+  // on the screen and turned into page pixels here (k = how much the page is scaled). A saved place is in page pixels.
+  function pageScale() { var b = document.body, r = b.getBoundingClientRect(); return { k: b.offsetWidth && r.width / b.offsetWidth || 1, x: r.left, y: r.top }; }
+  function pcardAt(x, y) { var p = pageScale(); pcardEl.style.left = (x - p.x) / p.k + "px"; pcardEl.style.top = (y - p.y) / p.k + "px"; }
   function pcardPlace() {
-    var pos = null, x, y, wide = /\bwide\b/.test(pcardEl.className);
+    var pos = null, x, y, wide = /\bwide\b/.test(pcardEl.className), p = pageScale(), w = pcardEl.offsetWidth * p.k, ht = pcardEl.offsetHeight * p.k;
     try { pos = JSON.parse(localStorage.getItem(pcardPosKey()) || "null"); } catch (e) {}
+    if (pos) { pos = { x: p.x + pos.x * p.k, y: p.y + pos.y * p.k }; }
     if (wide) {
       var mh = headingRect("Members");
-      if (pos) { x = pos.x; y = pos.y; } else { x = mh ? mh.left - 8 : (innerWidth - pcardEl.offsetWidth) / 2; y = mh ? mh.top - 78 - pcardEl.offsetHeight : 8; }
+      if (pos) { x = pos.x; y = pos.y; } else { x = mh ? mh.left - 8 : (innerWidth - w) / 2; y = mh ? mh.top - 78 - ht : 8; }
     }
     else if (pos) { x = pos.x; y = pos.y; }
     else {
@@ -2590,11 +2596,10 @@ function reporter() {
         var el = it.currentNode.parentElement;
         if (it.currentNode.nodeValue.trim() === "Equipment" && !pcardEl.contains(el) && !(box && box.contains(el))) { var r = el.getBoundingClientRect(); if (r.width && r.height) { eq = r; } }
       }
-      x = eq ? eq.left - pcardEl.offsetWidth - 12 : 16;
-      y = eq ? eq.top - 92 : innerHeight - pcardEl.offsetHeight - 110;
+      x = eq ? eq.left - w - 12 : 16;
+      y = eq ? eq.top - 92 : innerHeight - ht - 110;
     }
-    pcardEl.style.left = Math.max(4, Math.min(innerWidth - pcardEl.offsetWidth - 4, x)) + "px";
-    pcardEl.style.top = Math.max(4, Math.min(innerHeight - 40, y)) + "px";
+    pcardAt(Math.max(4, Math.min(innerWidth - w - 4, x)), Math.max(4, Math.min(innerHeight - 40, y)));
   }
 
   var trendId = "";
@@ -2696,7 +2701,7 @@ function reporter() {
       return;
     }
      area = "personal"; 
-    html += "<div class='top' title='" + DRAG_TIP + "'>" + (("<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>")) + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (MEMBER && myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
+    html += "<div class='top' title='" + DRAG_TIP + "'>" + (("<span class='mtitle'>" + (xmasOn() ? "<span class='xhat'>🎩<em></em></span>" : "🎩") + " " + esc(last && last.fam.name || "Family") + (myRank() ? "" : " panel") + "</span>")) + (ACCT_NAME ? "<span class='acct' title='The account logged in. Each account keeps its own panel data in this browser.'>👤 " + esc(ACCT_NAME) + (myRank() ? " <small>· " + RANKS[myRank()] + "</small>" : "") + "</span>" : "") + "<span class='grow'></span>"
       + (xmasOn() ? "<button type='button' class='icon" + (s.xmasSnow === false ? " xoff" : "") + "' data-xsnow title='" + (city() === "miami" ? "Sparkles" : "Snow") + " on/off'>" + (city() === "miami" ? "✨" : "❄️") + "</button>" : "")
       + "<button type='button' class='icon vol' data-vol title='Game sound volume (this PC)'>" + (volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊") + " " + volume + "%</button>"
       + "<button type='button' class='icon' data-min title='Minimize'>&ndash;</button>" + close + "</div>";
