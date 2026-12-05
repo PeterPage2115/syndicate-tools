@@ -5519,7 +5519,7 @@ function reporter() {
   }
   function gangHtml(s) {
     var scan = s.gangScan, running = gangState && gangState.running, q = client && client.getQueryCache().find({ queryKey: ["city", "gangwar"] }), d = q && q.state.data, cd = d && d.nextFightAt && new Date(d.nextFightAt).getTime(), now = Date.now();
-    var h = "<div class='dqhead'><span class='grow'>Who to attack first in this city</span><button type='button' class='go' data-gangscan" + (running ? " disabled" : "") + ">" + (running ? "Rating…" : scan ? "Rate again" : "Rate opponents") + "</button></div>";
+    var h = "<div class='dqhead'><span class='t grow' title='Who to attack first in this city'>Gang war opponents</span><button type='button' class='go' data-gangscan" + (running ? " disabled" : "") + ">" + (running ? "Rating…" : scan ? "Rate again" : "Rate opponents") + "</button></div>";
     if (cd) { h += "<div class='dqfacts'>" + (cd > now ? "Free attack in <b>" + leftText(cd - now) + "</b>" : "Free attack <b>ready</b>") + "</div>"; }
     if (gangState && gangState.needMap) { h += "<div class='mqnote' style='font-size:13px'><a class='golink' href='" + GANGWAR + "'>Open the gang war map</a> once, then press the button again.</div>"; }
     if (gangState && gangState.error) { h += "<div class='st bad'>Couldn't rate: " + esc(gangState.error) + ".</div>"; }
@@ -5789,7 +5789,7 @@ function reporter() {
   }
   function duelHtml(s) {
     var scan = s.duelScan, me = duelMe(), running = duelState && duelState.running, myRank = me && me.ranking && +me.ranking.position || scan && scan.myRank || 0, cd = duelCooldown(), now = Date.now();
-    var h = "<div class='dqhead'><span class='grow'>Scan the players around you</span><span class='seg'>" + DUEL_RANGES.map(function (n) {
+    var h = "<div class='dqhead'><span class='t grow' title='Rate the players around your rank'>Duel scan</span><span class='seg'>" + DUEL_RANGES.map(function (n) {
       return "<button type='button' data-duelrange='" + n + "'" + (n === duelRange ? " class='on'" : "") + " title='" + n + " places above you and " + Math.ceil(n / 2) + " below'>" + n + "</button>";
     }).join("") + "</span><button type='button' class='go' data-duelscan" + (running ? " disabled" : "") + ">" + (scan ? "Scan again" : "Scan") + "</button></div>";
     h += "<div class='dqfacts'>" + (myRank ? "Your rank <b>#" + myRank + "</b>" : "") + (me && me.xp != null && last ? "" : "")
