@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.65.0
+// @version      2.65.1
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.65.0";
+  var VERSION = "2.65.1";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.65.1": [
+      "Family card: the gear check's progress fits its box now (\"12 / 41 fighters\", then \"Playing 40%\", with a small bar). Hover for the full step. Leader panel only."
+    ],
     "2.65.0": [
       "Family card: a With gear box with a 🔍 Check button. It loads every fighter of both families with their real gear (about a second each) and plays the war out, like the War tab's gear check, and shows the win chance and how many we'd lose. Leader panel only for now, for testing."
     ],
@@ -5842,7 +5845,7 @@ function reporter() {
     + "@keyframes xfall{to{transform:translate(18px,var(--xh,600px))}}@keyframes xtw{from{opacity:.55}to{opacity:1}}"
     + "@media (prefers-reduced-motion:reduce){#syn-pcard.xmas::before,#syn-pcard.xmas::after{animation:none}#syn-pcard .xsnow{display:none}}"
     + "#syn-pcard.wide{width:760px;max-width:calc(100vw - 16px)}#syn-pcard.wide.g7{width:880px}#syn-pcard.wide.g7 .pg{grid-template-columns:1.4fr repeat(6,minmax(0,1fr))}"
-    + "#syn-pcard button.fg{font:600 10.5px system-ui,sans-serif;padding:1px 7px;margin:1px 0;border-radius:5px;border:1px solid var(--accent);background:transparent;color:var(--fg);cursor:pointer}#syn-pcard button.fg:hover{background:var(--accent);color:#fff}#syn-pcard button.fg:disabled{opacity:.45;cursor:default}#syn-pcard.wide .pg{grid-template-columns:1.4fr repeat(5,minmax(0,1fr))}#syn-pcard.wide .pc{padding:3px 8px}#syn-pcard.wide .pc .mu,#syn-pcard.wide .pc .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard.wide b.big{font-size:19px}"
+    + "#syn-pcard button.fg{font:600 10.5px system-ui,sans-serif;padding:1px 7px;margin:1px 0;border-radius:5px;border:1px solid var(--accent);background:transparent;color:var(--fg);cursor:pointer}#syn-pcard button.fg:hover{background:var(--accent);color:#fff}#syn-pcard button.fg:disabled{opacity:.45;cursor:default}#syn-pcard .gbar{display:block;height:4px;margin-top:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}#syn-pcard .gbar i{display:block;height:100%;background:var(--accent);transition:width .3s}#syn-pcard.wide .pg{grid-template-columns:1.4fr repeat(5,minmax(0,1fr))}#syn-pcard.wide .pc{padding:3px 8px}#syn-pcard.wide .pc .mu,#syn-pcard.wide .pc .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard.wide b.big{font-size:19px}"
     + "#syn-pcard .pc .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#syn-pcard button.fx{all:unset;position:absolute;right:6px;top:3px;cursor:pointer;color:var(--muted);font-size:15px;line-height:1;z-index:2}"
     + "#syn-pcard.xmas button.fx{top:20px}#syn-pcard button.fx:hover{color:var(--fg)}#syn-pcard.wide{padding-right:22px}#syn-pcard.wide [data-pdrag]{cursor:move}"
     + "#syn-pcard img.cico{width:14px;height:14px;vertical-align:-2px;margin-right:3px}#syn-pcard .cdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}";
@@ -5962,7 +5965,12 @@ function reporter() {
   // real gear, one fighter at a time (about a second each), then the war played out GEAR_SIMS times. Kept as s.gear["fam-ID"].
   function fcardGear(s, fid, cell) {
     var key = "fam-" + fid, g = s.gear && s.gear[key], run = gearRun && gearRun.key === key, tip = "Loads every fighter of both families with their gear (about a second each) and plays the war out " + GEAR_SIMS + " times, the way the game fights it. Everyone on both sides counts, since nobody has registered yet.";
-    if (run) { return cell("With gear", "<span class='mu'>" + esc(gearRun.step) + "</span>", gearRun.step); }
+    if (run) {
+      // Short progress for the small box (the full step is in the tooltip): fighters loaded, then the war played out, with a bar.
+      var st = gearRun.step || "", m = st.match(/fighter (\d+) of (\d+)/), pl = st.match(/(\d+)%/), done = m ? +m[1] / +m[2] * 0.85 : pl ? 0.85 + +pl[1] / 100 * 0.15 : 0;
+      var short = m ? m[1] + " / " + m[2] + " fighters" : pl ? "Playing " + pl[1] + "%" : /^Waiting/.test(st) ? "Waiting…" : "Starting…";
+      return cell("With gear", "<span class='mu'>" + short + "</span><span class='gbar'><i style='width:" + Math.round(done * 100) + "%'></i></span>", st);
+    }
     var btn = "<button type='button' class='fg' data-fgear" + (gearRun ? " disabled title='Another gear check is running'" : g ? " title='Check again'" : "") + ">" + (g ? "🔄" : "🔍 Check") + "</button>";
     if (gearErr[key]) { return cell("With gear", btn + "<span class='mu lo'>" + esc(gearErr[key]) + "</span>", "Couldn't check: " + gearErr[key]); }
     if (!g) { return cell("With gear", btn, tip); }
