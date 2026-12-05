@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Syndicate Activity Reporter
 // @namespace    syndicate-tools
-// @version      2.63.1
+// @version      2.63.2
 // @description  Leader panel on the Family tab, daily and weekly activity reports, a live leaderboard and war alerts in Discord.
 // @match        https://mafiareborn.com/*
 // @grant        none
@@ -23,9 +23,12 @@ function reporter() {
   "use strict";
   if (window.__synActivity) { return; }
   window.__synActivity = true;
-  var VERSION = "2.63.1";
+  var VERSION = "2.63.2";
   // What's new, posted to the leadership chat the first time a new version runs (see announceVersion). Add an entry with every release.
   var CHANGES = {
+    "2.63.2": [
+      "Player card is on for members too, after testing on the leader panel. Members get the change note in the Family Panel channel."
+    ],
     "2.63.1": [
       "Player card: smaller, in a 2×2 layout, and it now sits in the open space above the profile, left of the game's Equipment box, instead of over your stats. Where you drag it is kept."
     ],
@@ -3971,6 +3974,7 @@ function reporter() {
   // only versions that changed the member panel have a note here. img: a picture in the repo's notes folder.
   // s.panelNote = the newest note posted from this PC. The first time, only the newest note goes out; after that, every newer one.
   var MEMBER_NOTES = {
+    "2.63.2": { text: "• ⚔️ **Player card**: open anyone's profile in the game and a small card pops up with your **win chance** against them, the **honor** you'd win or lose, how many times you attacked them today and your past fights with them. Drag it where you like, × closes it.", img: "notes/2.63.2.png" },
     "2.62.0": { text: "• ⚔️ **Duels tab**: scan the players around your rank and see your win chance and the honor for each fight. It also shows your damage and where your next stat points help most.\n"
       + "• 🚔 **Police odds**: a switch to hide yours or the family's, if you don't want to see them.\n"
       + "• 🏴 **Counselors** get a War tab: our current wars, and a scan for the next family to attack.", img: "notes/2.62.0.png" },
@@ -7910,7 +7914,7 @@ function reporter() {
     checkSeenFights(); // both editions: the fight-rules note on the Gang war tab counts these
     policeWatch();
     policeShareTick();
-    if (!MEMBER) { pcardTick(path); } // the player card shows on profiles even with the panel closed (leader panel only until it's tested)
+    pcardTick(path); // the player card shows on profiles even with the panel closed
     // The docked panel stays on every game page; a floating one (too little room, or dragged away) only shows on the Family tab, the bar and the duel page.
     if (closed || path !== PAGE && path !== BAR && path !== DUELS && !(/^\/game(\/|$)/.test(path) && wouldDock())) { if (box) { box.remove(); box = null; tipX = -1; showTip(); } setDock(0); lastKey = ""; return; }
     loadOwnFamily(path);
@@ -7931,6 +7935,6 @@ function reporter() {
   var resizeTimer = 0;
   window.addEventListener("resize", function () { place(); slideGangMap(); clearTimeout(resizeTimer); resizeTimer = setTimeout(tick, 200); }); // shows or hides the panel when the room for docking changes
   setInterval(tick, 3000);
-  if (!MEMBER) { setInterval(function () { var p = location.pathname.replace(/\/+$/, ""); if (pcardId(p) !== pcardLastId) { pcardTick(p); } }, 500); } // the player card comes up quickly on a new profile
+  setInterval(function () { var p = location.pathname.replace(/\/+$/, ""); if (pcardId(p) !== pcardLastId) { pcardTick(p); } }, 500); // the player card comes up quickly on a new profile
   tick();
 }
